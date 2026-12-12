@@ -1,0 +1,439 @@
+/**
+ * ============================================================================
+ *  Sistem Agenda & Layanan Wakil Rektor Bidang Kemahasiswaan
+ *  Universitas Esa Unggul — Backend Google Apps Script
+ * ----------------------------------------------------------------------------
+ *  - Database      : Google Sheets (dibuat otomatis oleh setup())
+ *  - Berkas & foto : Google Drive (folder dibuat otomatis)
+ *  - Email         : Gmail (MailApp) — konfirmasi ke pemohon
+ *  - Kalender      : Google Calendar — undangan otomatis ke pemohon & WR
+ *
+ *  LANGKAH CEPAT (detail di PANDUAN-PEMASANGAN.md):
+ *   1. Isi KONFIGURASI di bawah.
+ *   2. Jalankan fungsi setup() sekali (Run ▸ setup), beri izin.
+ *   3. Deploy ▸ New deployment ▸ Web app.
+ *   4. (Opsional) Jalankan pasangPengingat() untuk email pengingat harian.
+ * ============================================================================
+ */
+
+// ======================= KONFIGURASI =======================
+const KONFIG = {
+  // Akun admin rektorat pertama (biasanya akun yang memasang skrip ini)
+  ADMIN_EMAIL: '',                     // kosongkan = pakai email akun pemasang
+  ADMIN_NAMA: 'Sekretariat Wakil Rektor',
+  // Akun Wakil Rektor Bidang Kemahasiswaan
+  WAREK_EMAIL: 'warek.kemahasiswaan@esaunggul.ac.id',
+  WAREK_NAMA: 'Dr. Mury Kuswari',
+  WAREK_SAPAAN: 'Pak Dr. Mury Kuswari',            // sapaan di beranda setelah login
+  // Kata sandi awal kedua akun di atas — WAJIB diganti setelah login pertama
+  SANDI_AWAL: 'GantiSegera#2026',
+  // Kalender tujuan. Kosongkan = kalender utama akun pemasang.
+  // Bisa diisi ID kalender bersama, mis. 'xxxx@group.calendar.google.com'
+  CALENDAR_ID: '',
+  // Nama pengirim email
+  NAMA_PENGIRIM: 'Sekretariat Wakil Rektor Bidang Kemahasiswaan UEU',
+  // Alamat balasan (reply-to) email, kosongkan bila tidak perlu
+  REPLY_TO: '',
+  // Lama sesi login (jam, maks 6)
+  SESI_JAM: 6
+};
+// ===========================================================
+
+const APP_TITLE = 'Agenda Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul';
+const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox'];
+const STAFF = ['admin', 'warek'];
+const APPLICANT = ['dosen', 'mahasiswa', 'eksternal'];
+const PUBLIC_SETTINGS = ['warekName', 'office', 'serviceHours', 'minNoticeDays'];
+const TZ = 'Asia/Jakarta';
+
+/* ---------------------------------------------------------------- Web app */
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('index')
+    .setTitle(APP_TITLE)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/* ------------------------------------------------------------------ Setup */
+function setup() {
+  const props = PropertiesService.getScriptProperties();
+  let ss;
+  const dbId = props.getProperty('DB_ID');
+  if (dbId) ss = SpreadsheetApp.openById(dbId);
+  else {
+    ss = SpreadsheetApp.create('DB — Agenda WR Kemahasiswaan UEU');
+    props.setProperty('DB_ID', ss.getId());
+  }
+  COLLECTIONS.concat(['settings']).forEach(function (name) {
+    let sh = ss.getSheetByName(name);
+    if (!sh) {
+      sh = ss.insertSheet(name);
+      sh.getRange(1, 1, 1, 3).setValues([['id', 'data', 'updatedAt']]).setFontWeight('bold');
+      sh.setFrozenRows(1);
+      sh.setColumnWidth(2, 600);
+    }
+  });
+  ['Sheet1', 'Lembar1', 'Sheet 1'].forEach(function (n) {
+    const sh = ss.getSheetByName(n);
+    if (sh && ss.getSheets().length > 1) ss.deleteSheet(sh);
+  });
+  if (!props.getProperty('FOLDER_ID')) {
+    const folder = DriveApp.createFolder('Berkas — Agenda WR Kemahasiswaan UEU');
+    props.setProperty('FOLDER_ID', folder.getId());
+  }
+  const st = readSettings_();
+  if (!st.warekEmail) {
+    saveSettings_(Object.assign({
+      warekName: KONFIG.WAREK_NAMA,
+      warekEmail: KONFIG.WAREK_EMAIL,
+      office: 'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk',
+      serviceHours: 'Senin–Jumat, 09.00–16.00 WIB',
+      minNoticeDays: 1
+    }, st));
+  }
+  const users = readAll_('users');
+  const adminEmail = (KONFIG.ADMIN_EMAIL || Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  const created = [];
+  if (!users.some(function (u) { return u.role === 'admin'; })) {
+    upsert_('users', newUser_({ role: 'admin', name: KONFIG.ADMIN_NAMA, email: adminEmail, unit: 'Biro Rektorat', jabatan: 'Admin Rektorat' }));
+    created.push('ADMIN  : ' + adminEmail);
+  }
+  if (KONFIG.WAREK_EMAIL && !users.some(function (u) { return u.role === 'warek'; })) {
+    upsert_('users', newUser_({ role: 'warek', name: KONFIG.WAREK_NAMA, email: KONFIG.WAREK_EMAIL.toLowerCase(), unit: 'Rektorat Universitas Esa Unggul', jabatan: 'Wakil Rektor Bidang Kemahasiswaan', greet: KONFIG.WAREK_SAPAAN }));
+    created.push('WAREK  : ' + KONFIG.WAREK_EMAIL);
+  }
+  Logger.log('Database  : ' + ss.getUrl());
+  Logger.log('Folder    : ' + DriveApp.getFolderById(props.getProperty('FOLDER_ID')).getUrl());
+  if (created.length) Logger.log('Akun dibuat (sandi awal: ' + KONFIG.SANDI_AWAL + ')\n' + created.join('\n'));
+  Logger.log('Setup selesai. Lanjutkan: Deploy ▸ New deployment ▸ Web app.');
+}
+function newUser_(u) {
+  return Object.assign({
+    id: 'usr_' + Utilities.getUuid().slice(0, 12), phone: '', identityNo: '', active: true,
+    createdAt: new Date().toISOString(), passHash: hashPass_(u.email, KONFIG.SANDI_AWAL)
+  }, u);
+}
+// Harus identik dengan passHash() di index.html
+function hashPass_(email, pass) {
+  const raw = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'ueu-warek:' + String(email).trim().toLowerCase() + ':' + pass, Utilities.Charset.UTF_8);
+  return raw.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
+}
+
+/* ------------------------------------------------------- Lapisan database */
+function db_() {
+  const id = PropertiesService.getScriptProperties().getProperty('DB_ID');
+  if (!id) throw new Error('Sistem belum di-setup. Jalankan fungsi setup() terlebih dahulu.');
+  return SpreadsheetApp.openById(id);
+}
+function sheet_(col) { return db_().getSheetByName(col); }
+function readAll_(col) {
+  const sh = sheet_(col); if (!sh) return [];
+  const last = sh.getLastRow(); if (last < 2) return [];
+  return sh.getRange(2, 1, last - 1, 2).getValues()
+    .filter(function (r) { return r[0]; })
+    .map(function (r) { try { return JSON.parse(r[1]); } catch (e) { return null; } })
+    .filter(Boolean);
+}
+function findById_(col, id) {
+  if (!id) return null;
+  const sh = sheet_(col);
+  const cell = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext();
+  if (!cell) return null;
+  try { return JSON.parse(sh.getRange(cell.getRow(), 2).getValue()); } catch (e) { return null; }
+}
+function upsert_(col, item) {
+  if (!item || !item.id) throw new Error('Data tidak valid (tanpa id).');
+  const json = JSON.stringify(item);
+  if (json.length > 49000) throw new Error('Data terlalu besar untuk disimpan. Kurangi lampiran/foto per entri.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = sheet_(col);
+    const cell = sh.getRange('A:A').createTextFinder(String(item.id)).matchEntireCell(true).findNext();
+    const row = [item.id, json, new Date()];
+    if (cell) sh.getRange(cell.getRow(), 1, 1, 3).setValues([row]);
+    else sh.appendRow(row);
+  } finally { lock.releaseLock(); }
+  return item;
+}
+function delete_(col, id) {
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = sheet_(col);
+    const cell = sh.getRange('A:A').createTextFinder(String(id)).matchEntireCell(true).findNext();
+    if (cell) sh.deleteRow(cell.getRow());
+  } finally { lock.releaseLock(); }
+}
+function readSettings_() { return findById_('settings', 'settings') || {}; }
+function saveSettings_(obj) { obj.id = 'settings'; upsert_('settings', obj); return obj; }
+function strip_(u) { if (!u) return u; const c = Object.assign({}, u); delete c.passHash; return c; }
+function emailOk_(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim()); }
+function todayStr_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
+
+/* ---------------------------------------------------------------- Sesi */
+function startSession_(u) {
+  const token = Utilities.getUuid() + Utilities.getUuid().slice(0, 8);
+  CacheService.getScriptCache().put('s_' + token, u.id, Math.min(6, KONFIG.SESI_JAM) * 3600);
+  return token;
+}
+function me_(token) {
+  const cache = CacheService.getScriptCache();
+  const id = token && cache.get('s_' + token);
+  if (!id) throw new Error('Sesi berakhir, silakan masuk kembali.');
+  const u = findById_('users', id);
+  if (!u || u.active === false) throw new Error('Sesi berakhir, silakan masuk kembali.');
+  cache.put('s_' + token, id, Math.min(6, KONFIG.SESI_JAM) * 3600);
+  return u;
+}
+const isStaff_ = function (u) { return STAFF.indexOf(u.role) >= 0; };
+
+/* -------------------------------------------------------------- API publik */
+function apiLogin(email, passHash) {
+  email = String(email || '').trim().toLowerCase();
+  const u = readAll_('users').filter(function (x) { return String(x.email).toLowerCase() === email; })[0];
+  if (!u || u.passHash !== passHash) { Utilities.sleep(600); throw new Error('Email atau kata sandi tidak sesuai.'); }
+  if (u.active === false) throw new Error('Akun dinonaktifkan. Hubungi admin rektorat.');
+  return { token: startSession_(u), user: strip_(u) };
+}
+
+function apiRegister(user, passHash) {
+  user = user || {};
+  const email = String(user.email || '').trim().toLowerCase();
+  if (APPLICANT.indexOf(user.role) < 0) throw new Error('Peran tidak valid.');
+  if (!emailOk_(email)) throw new Error('Email tidak valid.');
+  if (!user.name || !user.phone || !user.unit) throw new Error('Biodata wajib belum lengkap.');
+  if (!passHash || String(passHash).length < 20) throw new Error('Kata sandi tidak valid.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    if (readAll_('users').some(function (x) { return String(x.email).toLowerCase() === email; })) throw new Error('Email sudah terdaftar. Silakan masuk.');
+  } finally { lock.releaseLock(); }
+  const u = {
+    id: 'usr_' + Utilities.getUuid().slice(0, 12), role: user.role, name: String(user.name).slice(0, 120), email: email,
+    phone: String(user.phone).slice(0, 40), identityNo: String(user.identityNo || '').slice(0, 40), unit: String(user.unit).slice(0, 160),
+    jabatan: String(user.jabatan || '').slice(0, 120), active: true, createdAt: new Date().toISOString(), passHash: passHash
+  };
+  upsert_('users', u);
+  return { token: startSession_(u), user: strip_(u) };
+}
+
+function apiGetData(token) {
+  const u = me_(token);
+  const settings = readSettings_();
+  const data = {};
+  if (isStaff_(u)) {
+    COLLECTIONS.forEach(function (c) { data[c] = readAll_(c); });
+    data.users = data.users.map(strip_);
+    data.settings = settings;
+  } else {
+    const today = todayStr_();
+    COLLECTIONS.forEach(function (c) { data[c] = []; });
+    data.users = [strip_(u)];
+    data.slots = readAll_('slots').filter(function (s) { return s.status === 'tersedia' && s.date >= today; });
+    data.requests = readAll_('requests').filter(function (r) { return r.userId === u.id; });
+    data.notifications = readAll_('notifications').filter(function (n) { return n.userId === u.id; });
+    data.settings = {};
+    PUBLIC_SETTINGS.forEach(function (k) { data.settings[k] = settings[k]; });
+  }
+  return { data: data, me: strip_(u) };
+}
+
+function apiSave(token, col, item) {
+  const u = me_(token);
+  if (COLLECTIONS.indexOf(col) < 0) throw new Error('Koleksi tidak dikenal.');
+  if (!item || !item.id) throw new Error('Data tidak valid.');
+  const existing = findById_(col, item.id);
+  let merged;
+
+  if (isStaff_(u)) {
+    if (col === 'users') {
+      if (u.role !== 'admin' && item.id !== u.id) throw new Error('Hanya admin yang dapat mengubah data pengguna lain.');
+      merged = Object.assign({}, existing || {}, item);
+      merged.passHash = existing ? existing.passHash : '';
+      if (item.id === u.id) merged.role = u.role;               // tidak bisa mengubah peran sendiri
+      if (u.role !== 'admin' && existing) merged.role = existing.role;
+      const email = String(merged.email || '').toLowerCase();
+      if (!emailOk_(email)) throw new Error('Email tidak valid.');
+      if (readAll_('users').some(function (x) { return x.id !== merged.id && String(x.email).toLowerCase() === email; })) throw new Error('Email sudah dipakai akun lain.');
+      merged.email = email;
+    } else {
+      merged = item;
+    }
+  } else {
+    if (col === 'users') {
+      if (item.id !== u.id) throw new Error('Akses ditolak.');
+      merged = Object.assign({}, existing);
+      ['name', 'greet', 'phone', 'identityNo', 'unit', 'jabatan', 'address'].forEach(function (k) { if (k in item) merged[k] = String(item[k] || '').slice(0, 300); });
+    } else if (col === 'requests') {
+      if (item.userId !== u.id || (existing && existing.userId !== u.id)) throw new Error('Akses ditolak.');
+      if (['menunggu', 'dibatalkan'].indexOf(item.status) < 0) throw new Error('Status tidak diizinkan.');
+      if (existing && ['menunggu', 'revisi'].indexOf(existing.status) < 0) throw new Error('Pengajuan ini sudah diproses dan tidak dapat diubah.');
+      merged = item;
+      merged.agendaId = existing ? existing.agendaId || '' : '';
+      merged.applicant = { name: u.name, email: u.email, phone: u.phone, role: u.role, unit: u.unit, jabatan: u.jabatan, identityNo: u.identityNo };
+    } else if (col === 'notifications') {
+      if (!existing || existing.userId !== u.id) throw new Error('Akses ditolak.');
+      merged = Object.assign({}, existing, { read: !!item.read });
+    } else {
+      throw new Error('Akses ditolak.');
+    }
+  }
+  merged.updatedAt = new Date().toISOString();
+  upsert_(col, merged);
+  return col === 'users' ? strip_(merged) : merged;
+}
+
+function apiDelete(token, col, id) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  if (COLLECTIONS.indexOf(col) < 0) throw new Error('Koleksi tidak dikenal.');
+  if (col === 'users' && u.role !== 'admin') throw new Error('Akses ditolak.');
+  delete_(col, id);
+  return true;
+}
+
+function apiSetPassword(token, userId, passHash) {
+  const u = me_(token);
+  if (userId !== u.id && u.role !== 'admin') throw new Error('Akses ditolak.');
+  const target = findById_('users', userId);
+  if (!target) throw new Error('Pengguna tidak ditemukan.');
+  if (!passHash || String(passHash).length < 20) throw new Error('Kata sandi tidak valid.');
+  target.passHash = passHash;
+  upsert_('users', target);
+  return true;
+}
+
+function apiSaveSettings(token, obj) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const cur = readSettings_();
+  Object.keys(obj || {}).forEach(function (k) {
+    if (k === 'id') return;
+    if (u.role !== 'admin' && k.indexOf('seen_') !== 0) return;   // WR hanya menyimpan status baca notifikasi
+    cur[k] = obj[k];
+  });
+  return saveSettings_(cur);
+}
+
+function apiUpload(token, name, mime, b64) {
+  const u = me_(token);
+  const bytes = Utilities.base64Decode(b64);
+  if (bytes.length > 10 * 1024 * 1024) throw new Error('Ukuran berkas maksimal 10 MB.');
+  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
+  const sub = Utilities.formatDate(new Date(), TZ, 'yyyy-MM');
+  const it = root.getFoldersByName(sub);
+  const folder = it.hasNext() ? it.next() : root.createFolder(sub);
+  const safe = String(name || 'berkas').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+  const file = folder.createFile(Utilities.newBlob(bytes, mime || 'application/octet-stream', safe));
+  file.setDescription('Diunggah oleh ' + u.name + ' <' + u.email + '>');
+  try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ }
+  const id = file.getId();
+  return { name: name, mime: mime, size: bytes.length, id: id, url: file.getUrl(), thumb: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w800' };
+}
+
+/** Kirim email (dan undangan Google Calendar bila msg.calendar diisi). */
+function apiNotify(token, msg) {
+  const u = me_(token);
+  msg = msg || {};
+  if (!emailOk_(msg.to)) throw new Error('Alamat email penerima tidak valid.');
+  if (!isStaff_(u)) {
+    // Pemohon hanya boleh mengirim tanda terima ke email sendiri, tanpa kalender
+    if (String(msg.to).toLowerCase() !== String(u.email).toLowerCase() || msg.calendar) throw new Error('Akses ditolak.');
+  }
+  const opt = { to: msg.to, subject: String(msg.subject || '').slice(0, 250), htmlBody: msg.html || '', name: KONFIG.NAMA_PENGIRIM };
+  if (KONFIG.REPLY_TO) opt.replyTo = KONFIG.REPLY_TO;
+  MailApp.sendEmail(opt);
+  let eventId = '';
+  if (msg.calendar && isStaff_(u)) eventId = upsertEvent_(msg.calendar);
+  const rec = {
+    id: 'mail_' + Utilities.getUuid().slice(0, 12), to: msg.to, subject: opt.subject, html: String(msg.html || '').slice(0, 40000),
+    at: new Date().toISOString(), mode: 'terkirim', relatedId: msg.relatedId || '', eventId: eventId,
+    calendar: msg.calendar ? { title: msg.calendar.title, start: msg.calendar.start, end: msg.calendar.end, guests: msg.calendar.guests || [] } : null
+  };
+  upsert_('outbox', rec);
+  return rec;
+}
+
+function apiCalendar(token, op, payload) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  if (op === 'delete') {
+    const ev = payload && payload.eventId ? calendar_().getEventById(payload.eventId) : null;
+    if (ev) ev.deleteEvent();
+    return { eventId: '' };
+  }
+  return { eventId: upsertEvent_(payload) };
+}
+
+/* ------------------------------------------------------ Google Calendar */
+function calendar_() {
+  const cal = KONFIG.CALENDAR_ID ? CalendarApp.getCalendarById(KONFIG.CALENDAR_ID) : CalendarApp.getDefaultCalendar();
+  if (!cal) throw new Error('Kalender tidak ditemukan. Periksa KONFIG.CALENDAR_ID.');
+  return cal;
+}
+function upsertEvent_(c) {
+  const cal = calendar_();
+  const start = new Date(c.start), end = new Date(c.end);
+  if (isNaN(start) || isNaN(end)) throw new Error('Waktu acara tidak valid.');
+  const guests = (c.guests || []).filter(emailOk_);
+  let ev = c.eventId ? cal.getEventById(c.eventId) : null;
+  if (ev) {
+    ev.setTitle(c.title); ev.setTime(start, end); ev.setLocation(c.location || ''); ev.setDescription(c.description || '');
+    const existing = ev.getGuestList().map(function (g) { return g.getEmail().toLowerCase(); });
+    guests.forEach(function (g) { if (existing.indexOf(g.toLowerCase()) < 0) ev.addGuest(g); });
+  } else {
+    ev = cal.createEvent(c.title, start, end, { description: c.description || '', location: c.location || '', guests: guests.join(','), sendInvites: true });
+  }
+  try { ev.addPopupReminder(60); ev.addEmailReminder(24 * 60); } catch (e) {}
+  return ev.getId();
+}
+
+/* ------------------------------------------- Pengingat harian (opsional) */
+/** Jalankan sekali untuk memasang pengingat otomatis setiap pagi pukul 06.00 WIB. */
+function pasangPengingat() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'kirimPengingatHarian') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('kirimPengingatHarian').timeBased().everyDays(1).atHour(6).inTimezone(TZ).create();
+  Logger.log('Pengingat harian dipasang (06.00 WIB).');
+}
+/** Ringkasan agenda hari ini untuk WR + pengingat H-1 untuk pemohon. */
+function kirimPengingatHarian() {
+  const st = readSettings_();
+  const today = todayStr_();
+  const tomorrow = Utilities.formatDate(new Date(Date.now() + 864e5), TZ, 'yyyy-MM-dd');
+  const agenda = readAll_('agenda').filter(function (a) { return a.status === 'terjadwal'; });
+  const todays = agenda.filter(function (a) { return a.date === today; }).sort(function (a, b) { return a.start.localeCompare(b.start); });
+  const docs = readAll_('documents').filter(function (d) { return d.status === 'menunggu'; });
+  if (st.warekEmail && (todays.length || docs.length)) {
+    const rows = todays.map(function (a) {
+      return '<tr><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6;font-weight:bold;white-space:nowrap">' + a.start + '–' + a.end + '</td><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6"><b>' + esc_(a.title) + '</b><br><span style="color:#64748B">' + esc_(a.location || a.mode) + '</span></td></tr>';
+    }).join('');
+    MailApp.sendEmail({
+      to: st.warekEmail, name: KONFIG.NAMA_PENGIRIM,
+      subject: 'Agenda hari ini — ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy') + ' (' + todays.length + ' kegiatan)',
+      htmlBody: '<div style="font-family:Arial,sans-serif;color:#15202B;max-width:600px"><div style="height:5px;background:#0876B9"></div><h2 style="color:#0876B9">Agenda Hari Ini</h2>' +
+        (todays.length ? '<table style="border-collapse:collapse;width:100%;font-size:14px">' + rows + '</table>' : '<p>Tidak ada agenda terjadwal.</p>') +
+        '<p style="margin-top:18px"><b>' + docs.length + '</b> berkas menunggu tanda tangan.</p><p style="color:#64748B;font-size:12px">Sistem Agenda WR Kemahasiswaan — Universitas Esa Unggul</p></div>'
+    });
+  }
+  const reqs = readAll_('requests');
+  agenda.filter(function (a) { return a.date === tomorrow && a.requestId; }).forEach(function (a) {
+    const r = reqs.filter(function (x) { return x.id === a.requestId; })[0];
+    if (!r || !emailOk_(r.applicant.email)) return;
+    MailApp.sendEmail({
+      to: r.applicant.email, name: KONFIG.NAMA_PENGIRIM, subject: '[Pengingat] Besok: ' + a.title,
+      htmlBody: '<div style="font-family:Arial,sans-serif;color:#15202B;max-width:600px"><div style="height:5px;background:#EF592F"></div><h2 style="color:#0876B9">Pengingat Jadwal Besok</h2><p>Yth. ' + esc_(r.applicant.name) + ', berikut pengingat jadwal pertemuan Anda dengan Wakil Rektor Bidang Kemahasiswaan:</p>' +
+        '<p><b>' + esc_(a.title) + '</b><br>Pukul ' + a.start + '–' + a.end + ' WIB<br>' + esc_(a.location || '') + (a.link ? '<br>Tautan: ' + esc_(a.link) : '') + '</p><p>Mohon hadir 10 menit sebelum jadwal. Terima kasih.</p></div>'
+    });
+  });
+}
+function esc_(s) { return String(s || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+/* ------------------------------------------------------- Utilitas admin */
+/** Atur ulang kata sandi akun lewat editor (mis. admin lupa sandi). Ubah argumen lalu jalankan. */
+function resetSandiManual() {
+  const EMAIL = 'admin.rektorat@esaunggul.ac.id';
+  const SANDI_BARU = 'SandiBaru#2026';
+  const u = readAll_('users').filter(function (x) { return String(x.email).toLowerCase() === EMAIL.toLowerCase(); })[0];
+  if (!u) throw new Error('Akun tidak ditemukan: ' + EMAIL);
+  u.passHash = hashPass_(u.email, SANDI_BARU); u.active = true;
+  upsert_('users', u);
+  Logger.log('Sandi ' + EMAIL + ' diatur ulang.');
+}
