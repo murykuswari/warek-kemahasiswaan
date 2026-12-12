@@ -7,3 +7,7 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.
+
+## Demo website
+
+- `web-demo/index.html`: versi untuk dipublikasikan sebagai website demo. Tombol unduh dan cetak disembunyikan karena halaman web yang di-embed tidak mengizinkannya.
