@@ -309,6 +309,20 @@ textarea.input{min-height:90px;resize:vertical}
 .news-ph .nph.on .ph{outline-color:#EF592F}.news-ph img{width:100%;height:100%;object-fit:cover;display:block}.news-ph .nph:not(.on) img{opacity:.55}
 .news-ph .input-sm{margin-top:6px;padding:6px 8px;font-size:12.5px}
 .news-prev{border:1px solid var(--line);border-radius:12px;padding:22px;background:#fff}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.stat-l{font-size:12px;color:var(--muted);font-weight:700}.stat-v{font-size:24px;font-weight:800}
+.tx-red{color:#C93B3B !important}
+.mt-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}.mt-card{cursor:pointer;transition:box-shadow .15s}.mt-card:hover{box-shadow:var(--shadow-lg)}
+.mt-steps{display:flex;align-items:center;margin:10px 0 8px}.mt-steps i{flex:0 0 18px;height:2px;background:var(--line)}
+.mt-step{width:24px;height:24px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;border:2px solid #CBD5E1;color:#64748B;background:#fff}
+.mt-step.st-selesai{border-color:#0E9F6E;color:#0E9F6E}.mt-step.st-selesai.nt{background:#0E9F6E;color:#fff}.mt-step.st-terjadwal{border-color:#0876B9;color:#0876B9;border-style:dashed}
+.nt-h{font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:10px 0 4px}.nt-b{font-size:13.5px}
+.nt-row{display:grid;grid-template-columns:1fr 160px 150px auto;gap:6px;margin-bottom:6px}
+.tl{display:flex;flex-direction:column;gap:2px}.tl-i{display:flex;gap:10px;padding:8px;border-radius:10px;cursor:pointer;position:relative}.tl-i:hover{background:var(--gray-50)}.tl-i.cur{background:var(--blue-50);cursor:default}
+.tl-dot{width:26px;height:26px;border-radius:99px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px;background:#fff;border:2px solid #CBD5E1}.tl-i.st-selesai .tl-dot{border-color:#0E9F6E;color:#0E9F6E}.tl-i.st-terjadwal .tl-dot{border-color:#0876B9;color:#0876B9}
+.series{display:flex;flex-direction:column}.sr-i{display:flex;gap:12px;position:relative;padding-bottom:16px}.sr-i:not(:last-child)::before{content:'';position:absolute;left:15px;top:34px;bottom:0;width:2px;background:var(--line)}
+.sr-n{width:32px;height:32px;border-radius:99px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:800;background:#fff;border:2px solid #CBD5E1}.sr-i.st-selesai .sr-n{border-color:#0E9F6E;color:#0E9F6E}.sr-i.st-terjadwal .sr-n{border-color:#0876B9;color:#0876B9;border-style:dashed}
+.sr-b{flex:1;min-width:0;border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:#fff}
+@media(max-width:700px){.stats{grid-template-columns:1fr 1fr}.nt-row{grid-template-columns:1fr 1fr}.nt-row input:first-child{grid-column:1/-1}.mt-list{grid-template-columns:1fr}}
 /* documentation gallery */
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
 .doc-card{overflow:hidden;cursor:pointer;transition:transform .15s,box-shadow .15s}
@@ -600,6 +614,7 @@ const Api = {
         if (raw && w && !w.signName){ w.signName = WR_SIGN_DEFAULT; DB.data.signatures.forEach(x => { if (x.signerName === 'Dr. Mury Kuswari'){ x.signerName = WR_SIGN_DEFAULT; x.actorName = x.actorName || WR_SIGN_DEFAULT; x.actorRole = x.actorRole || 'warek'; x.seal = ''; } }); persistLocal(); }
         if (raw && !DB.data.inbox.some(m => m.kind === 'ttd') && !DB.data.settings._ttdSeeded){ DB.data.inbox.push(inboxTtdSample()); DB.data.settings._ttdSeeded = true; persistLocal(); } }
       COLS.forEach(c => DB.data[c] = DB.data[c] || []);
+      if (!DB.data.settings._seriesSeeded){ seedSeries(DB.data); DB.data.settings._seriesSeeded = true; persistLocal(); }
       if (!DB.data.settings._pubSeeded){ seedPub(DB.data.documentation.find(x => /MoU|kesepahaman/i.test(x.summary+x.title)) || DB.data.documentation[0]); DB.data.settings._pubSeeded = true; persistLocal(); }
       const wr = DB.data.users.find(u => u.id === 'usr_warek');
       if (raw && wr && wr.name === 'Wakil Rektor Bidang Kemahasiswaan') { wr.name = 'Dr. Mury Kuswari'; wr.greet = 'Pak Dr. Mury Kuswari'; if (DB.data.settings) DB.data.settings.warekName = 'Dr. Mury Kuswari'; persistLocal(); }
@@ -848,6 +863,7 @@ const NAV = {
     {id:'home', label:'Beranda', icon:'home'},
     {id:'calendar', label:'Kalender', icon:'cal'},
     {id:'agenda', label:'Daftar Agenda', icon:'list'},
+    {id:'meetings', label:'Rapat & Notulen', icon:'file', count:()=>S().agenda.filter(a=>a.status==='selesai' && a.category==='rapat' && !hasNotes(a) && a.date>=iso(addDays(new Date(),-30))).length},
     {sec:'Layanan'},
     {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
     {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
@@ -873,7 +889,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
+const TITLES = {meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -1268,7 +1284,7 @@ VIEWS.agenda = () => {
     </div>
     <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Tanggal & Waktu</th><th>Kegiatan</th><th>Kategori</th><th>Tempat</th><th>Persiapan</th><th>Status</th></tr></thead><tbody>
       ${list.map(a => { const p=a.prep||[]; const dn=p.filter(x=>x.done).length; return `<tr onclick="agendaDetail('${a.id}')"><td><div class="t1">${fmtD(a.date,{short:true})}</div><div class="t2">${a.start}–${a.end} WIB</div></td>
-        <td><div class="t1">${esc(a.title)} ${isLive(a)?'<span class="live">Berlangsung</span>':''}</div><div class="t2">${esc(a.attendees||'')}</div></td><td>${catChip(a.category)}</td>
+        <td><div class="t1">${esc(a.title)} ${isLive(a)?'<span class="live">Berlangsung</span>':''}${(a.seq||1)>1?` <span class="badge tone-purple">Lanjutan ke-${a.seq}</span>`:''}${hasNotes(a)?` <span class="badge tone-green" title="Notulen tersedia">${ic('file')}Notulen</span>`:''}</div><div class="t2">${esc(a.attendees||'')}</div></td><td>${catChip(a.category)}</td>
         <td><div class="row small">${ic(a.mode==='Daring'?'video':'pin')}${esc(a.location||a.mode)}</div></td>
         <td>${p.length?`<div class="row" style="gap:8px"><div class="progress" style="width:70px"><span style="width:${dn/p.length*100}%"></span></div><span class="xs muted">${dn}/${p.length}</span></div>`:'<span class="xs muted">-</span>'}</td>
         <td>${badge(a.status, ASTAT)}</td></tr>`; }).join('')}</tbody></table>` : emptyBox('list','Tidak ada agenda','Tidak ada agenda yang cocok dengan filter ini.', `<button class="btn btn-ghost" onclick="st.agFilter={range:'all',cat:'',status:'',q:''};render()">Reset filter</button>`)}</div></div>`;
@@ -1287,7 +1303,7 @@ function agendaDetail(id){
   const dcm = S().documentation.find(d => d.agendaId === a.id);
   const prep = a.prep || [];
   modal({drawer:true, title:esc(a.title), sub:`${fmtD(a.date)} · ${timeStr(a)}`, body:`
-    <div class="row wrap" style="margin-bottom:16px">${catChip(a.category)}${badge(a.status, ASTAT)}${a.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}${isLive(a)?'<span class="live">Sedang berlangsung</span>':''}${a.calendarEventId?'<span class="badge tone-green">'+ic('check')+' Tersinkron Google Calendar</span>':''}</div>
+    <div class="row wrap" style="margin-bottom:16px">${catChip(a.category)}${badge(a.status, ASTAT)}${seriesChip(a)}${a.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}${isLive(a)?'<span class="live">Sedang berlangsung</span>':''}${a.calendarEventId?'<span class="badge tone-green">'+ic('check')+' Tersinkron Google Calendar</span>':''}</div>
     <div class="sec"><h4>Informasi kegiatan</h4><dl class="dl">
       <dt>Waktu</dt><dd>${fmtD(a.date)}, ${timeStr(a)}</dd>
       <dt>Mode</dt><dd>${esc(a.mode)}</dd>
@@ -1299,6 +1315,8 @@ function agendaDetail(id){
       <dt>Sumber</dt><dd>${a.source==='email' ? (() => { const m = S().inbox.find(x=>x.id===a.inboxId); return m ? `Undangan email dari ${esc(m.fromName||m.from)} <a style="cursor:pointer" onclick="inboxDetail('${m.id}')">(lihat email)</a>` : 'Undangan email'; })() : a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
     </dl></div>
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
+    ${canNote(a) && a.status!=='dibatalkan' ? `<div class="sec"><h4>Notulen & catatan rapat</h4>${notesHtml(a,{ctx:'detail'})}${isStaff()?`<div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm ${hasNotes(a)?'btn-ghost':'btn-primary'}" onclick="notesForm('${a.id}')">${ic('edit')}${hasNotes(a)?'Ubah Notulen':'Tulis Notulen / Unggah Catatan'}</button></div>`:''}</div>` : ''}
+    ${seriesOf(a).length > 1 ? `<div class="sec"><h4>Rangkaian rapat: ${esc(a.seriesTopic||seriesOf(a)[0].title)} <a class="xs" style="cursor:pointer;font-weight:700;text-transform:none;letter-spacing:0" onclick="seriesDetail('${seriesKey(a)}')">Lihat utuh →</a></h4>${seriesTimelineHtml(a, a.id)}</div>` : ''}
     <div class="sec"><h4>Kebutuhan & persiapan (${prep.filter(p=>p.done).length}/${prep.length})</h4>
       ${prep.length ? `<div class="checklist">${prep.map((p,i) => `<label><input type="checkbox" ${p.done?'checked':''} onchange="togglePrep('${a.id}',${i},this.checked)"><span class="${p.done?'done':''}">${esc(p.text)}</span></label>`).join('')}</div>` : '<div class="muted small">Belum ada daftar persiapan.</div>'}
       <form class="row" style="margin-top:10px" onsubmit="event.preventDefault();addPrep('${a.id}',this.p.value)"><input class="input" name="p" placeholder="Tambah kebutuhan, mis. naskah sambutan, berkas TTD…" aria-label="Tambah persiapan"><button class="btn btn-ghost">${ic('plus')}</button></form>
@@ -1307,7 +1325,7 @@ function agendaDetail(id){
     ${dcm ? `<div class="sec"><h4>Dokumentasi</h4><div class="li clickable" onclick="dcmDetail('${dcm.id}')"><div class="grow"><div class="li-title">${esc(dcm.title)}</div><div class="meta"><span>${ic('img')}${(dcm.photos||[]).length} foto</span></div></div>${ic('right')}</div></div>`:''}
     <div class="sec no-print"><h4>Tambahkan ke kalender pribadi</h4><div class="row wrap"><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="${gcalLink(a)}">${ic('calplus')}Google Calendar</a>${WEB_DEMO?'':`<button class="btn btn-ghost btn-sm" onclick="downloadICS('${a.id}')">${ic('download')}File .ics (Outlook/iPhone)</button>`}</div></div>`,
     foot:`${a.status==='terjadwal' ? `<button class="btn btn-danger" onclick="cancelAgenda('${a.id}')">${ic('x')}Batalkan</button><span class="grow" style="flex:1"></span><button class="btn btn-ghost" onclick="agendaForm('${a.id}')">${ic('edit')}Ubah</button><button class="btn btn-success" onclick="finishAgenda('${a.id}')">${ic('check')}Tandai Selesai</button>`
-      : a.status==='selesai' ? `<span style="flex:1"></span>${dcm?`<button class="btn btn-ghost" onclick="dcmDetail('${dcm.id}')">${ic('eye')}Lihat Dokumentasi</button>`:`<button class="btn btn-primary" onclick="dcmForm(null,'${a.id}')">${ic('camera')}Input Dokumentasi</button>`}`
+      : a.status==='selesai' ? `<button class="btn btn-ghost" onclick="followUpForm('${a.id}')">${ic('fwd')}Rapat Lanjutan</button><span style="flex:1"></span>${dcm?`<button class="btn btn-ghost" onclick="dcmDetail('${dcm.id}')">${ic('eye')}Lihat Dokumentasi</button>`:`<button class="btn btn-primary" onclick="dcmForm(null,'${a.id}')">${ic('camera')}Input Dokumentasi</button>`}`
       : `<span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`}`});
 }
 async function togglePrep(id, i, v){ const a = S().agenda.find(x=>x.id===id); a.prep[i].done = v; await Api.save('agenda', a); agendaDetail(id); render(); }
@@ -1317,11 +1335,12 @@ function filesList(files){
 }
 function agendaForm(id, preset={}){
   if (!isStaff()) return;
-  const {inboxId, inviterEmail, ...pre} = preset;
+  const {inboxId, inviterEmail, _parentId, ...pre} = preset;
   const a = id ? S().agenda.find(x=>x.id===id) : {title:'', category:'rapat', date:pre.date||todayS(), start:'09:00', end:'10:00', mode:'Luring', location:settings().office||'', link:'', attendees:'', pic:me().name, description:'', prep:[], priority:'normal', ...pre};
-  modal({title: id ? 'Ubah Agenda' : inboxId ? 'Validasi Undangan → Agenda' : 'Tambah Agenda Baru', sub: inboxId ? 'Periksa data yang terbaca otomatis dari email, lengkapi bila perlu, lalu simpan ke agenda.' : 'Agenda internal, rapat pimpinan, atau undangan yang diterima.', size:'lg', body:`
+  modal({title: _parentId ? 'Jadwalkan Rapat Lanjutan' : id ? 'Ubah Agenda' : inboxId ? 'Validasi Undangan → Agenda' : 'Tambah Agenda Baru', sub: inboxId ? 'Periksa data yang terbaca otomatis dari email, lengkapi bila perlu, lalu simpan ke agenda.' : 'Agenda internal, rapat pimpinan, atau undangan yang diterima.', size:'lg', body:`
     <form id="fAg" onsubmit="event.preventDefault();saveAgenda('${id||''}')">
-      <div class="field"><label>Nama kegiatan <span class="req">*</span></label><input class="input" name="title" value="${esc(a.title)}" placeholder="mis. Rapat Pimpinan Universitas"></div>
+      ${_parentId || (a.seq||1) > 1 ? `<input type="hidden" name="parentId" value="${esc(_parentId||'')}"><div class="alert info">${ic('fwd')}<div><b>Rapat lanjutan${_parentId ? ` — pertemuan ke-${Math.max(...seriesOf(S().agenda.find(x=>x.id===_parentId)).map(x=>x.seq||1))+1}` : ` — pertemuan ke-${a.seq}`}</b><br>Topik dikunci agar tetap sama dengan rapat sebelumnya, sehingga seluruh pertemuan tampil dalam satu rangkaian.</div></div>` : ''}
+      <div class="field"><label>Nama kegiatan / topik rapat <span class="req">*</span></label><input class="input" name="title" value="${esc(a.title)}" placeholder="mis. Rapat Pimpinan Universitas" ${_parentId || (a.seq||1) > 1 ? 'readonly title="Topik rapat lanjutan dikunci"' : ''}></div>
       <div class="f3">
         <div class="field"><label>Kategori <span class="req">*</span></label><select class="input" name="category">${Object.entries(CATS).map(([k,c])=>`<option value="${k}" ${a.category===k?'selected':''}>${c.label}</option>`).join('')}</select></div>
         <div class="field"><label>Prioritas</label><select class="input" name="priority"><option value="normal" ${a.priority!=='tinggi'?'selected':''}>Normal</option><option value="tinggi" ${a.priority==='tinggi'?'selected':''}>Tinggi</option></select></div>
@@ -1374,6 +1393,13 @@ async function saveAgenda(id){
     const a = Object.assign(old ? {...old} : {id:uid('agd'), status:'terjadwal', source:'internal', createdAt:nowISO()}, {title:f.title, category:f.category, priority:f.priority, mode:f.mode, date:f.date, start:f.start, end:f.end, location:f.location, link:f.link, attendees:f.attendees, pic:f.pic, description:f.description, prep, publicLabel: f.publicLabelSel==='__custom' ? (f.publicLabelCustom||'').slice(0,40) : f.publicLabelSel});
     delete a.publicLabelSel; delete a.publicLabelCustom;
     delete a.sync;
+    delete a.parentId;
+    const par = !id && f.parentId ? S().agenda.find(x => x.id === f.parentId) : null;
+    if (par){
+      const sl = seriesOf(par), root = sl[0];
+      if (!root.seriesId || !root.seq || !root.seriesTopic){ Object.assign(root, {seriesId:root.id, seq:1, seriesTopic:root.seriesTopic||root.title}); await Api.save('agenda', root); }
+      Object.assign(a, {seriesId:root.id, seriesTopic:root.seriesTopic, title:root.seriesTopic, parentId:par.id, seq:Math.max(...sl.map(x=>x.seq||1))+1});
+    }
     const inb = !id && f.inboxId ? S().inbox.find(m => m.id === f.inboxId) : null;
     if (inb){ a.source = 'email'; a.inboxId = inb.id; }
     if (SERVER && f.sync){ try { const r = await Api.calendar(a.calendarEventId ? 'update':'create', calPayload(a)); if (r && r.eventId) a.calendarEventId = r.eventId; } catch(e){ toast('Agenda tersimpan, tetapi sinkron Google Calendar gagal: '+errMsg(e),'warn'); } }
@@ -1384,7 +1410,7 @@ async function saveAgenda(id){
       if (f.replyInviter) replyComposer(inb.id, 'hadir', {agenda:a});
       return;
     }
-    closeModal(); render(); toast(id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
+    closeModal(); render(); toast(par ? `Rapat lanjutan (pertemuan ke-${a.seq}) dijadwalkan.` : id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
   });
 }
 function cancelAgenda(id){
@@ -1400,13 +1426,161 @@ function cancelAgenda(id){
 }
 function finishAgenda(id){
   const a = S().agenda.find(x=>x.id===id);
-  confirmBox('Tandai agenda selesai?', `Agenda <b>${esc(a.title)}</b> akan ditandai selesai. Setelah ini Anda dapat langsung menginput dokumentasi kegiatan.`, 'Tandai selesai', async () => {
+  confirmBox('Tandai agenda selesai?', `Agenda <b>${esc(a.title)}</b> akan ditandai selesai. Setelah ini Anda dapat langsung mencatat notulen atau menginput dokumentasi kegiatan.`, 'Tandai selesai', async () => {
     a.status = 'selesai'; await Api.save('agenda', a);
     const r = a.requestId ? S().requests.find(x=>x.id===a.requestId) : null;
     if (r && r.status==='disetujui'){ r.status='selesai'; r.history.push({at:nowISO(), by:me().name, action:'Pertemuan selesai', note:''}); await Api.save('requests', r); }
-    closeModal(); render(); toast('Agenda selesai. Jangan lupa input dokumentasinya.');
-    setTimeout(() => dcmForm(null, id), 250);
+    closeModal(); render();
+    if (a.category === 'rapat' || a.seriesId){ toast('Agenda selesai. Silakan catat poin penting rapat.'); setTimeout(() => notesForm(id), 250); }
+    else { toast('Agenda selesai. Jangan lupa input dokumentasinya.'); setTimeout(() => dcmForm(null, id), 250); }
   });
+}
+
+/* ---- Notulen & Rangkaian Rapat ---- */
+const seriesKey = a => a.seriesId || a.id;
+const seriesOf = a => agSorted(S().agenda.filter(x => seriesKey(x) === seriesKey(a) && x.status !== 'dibatalkan'));
+const seqLabel = a => (a.seq||1) > 1 ? `Pertemuan ke-${a.seq}` : '';
+const seriesChip = a => (a.seq||1) > 1 || S().agenda.some(x => x.seriesId === a.id && x.id !== a.id) ? `<span class="badge tone-purple">${ic('fwd')}${(a.seq||1)>1 ? `Lanjutan · ke-${a.seq}` : 'Pertemuan ke-1'}</span>` : '';
+const hasNotes = a => a.notes && (a.notes.points || a.notes.decisions || (a.notes.actions||[]).length || (a.notes.files||[]).length);
+const openActions = list => list.flatMap(a => (a.notes && a.notes.actions || []).map((t,i) => ({...t, agendaId:a.id, idx:i, from:a}))).filter(t => !t.done);
+const canNote = a => a.status === 'selesai' || a.date <= todayS();
+function notesHtml(a, opt={}){
+  const n = a.notes || {};
+  if (!hasNotes(a)) return `<div class="muted small">Belum ada notulen.${opt.btn && isStaff() ? '' : ''}</div>`;
+  return `${n.attendance?`<div class="small" style="margin-bottom:8px"><b>Hadir:</b> ${esc(n.attendance)}</div>`:''}
+    ${n.points?`<div class="nt-h">Poin penting</div><div class="nt-b">${esc(n.points).replace(/\n/g,'<br>')}</div>`:''}
+    ${n.decisions?`<div class="nt-h">Keputusan</div><div class="nt-b">${esc(n.decisions).replace(/\n/g,'<br>')}</div>`:''}
+    ${(n.actions||[]).length?`<div class="nt-h">Tindak lanjut</div><div class="checklist">${n.actions.map((t,i)=>`<label><input type="checkbox" ${t.done?'checked':''} ${isStaff()?'':'disabled'} onchange="toggleAction('${a.id}',${i},this.checked,'${opt.ctx||''}')"><span class="${t.done?'done':''}">${esc(t.text)}${t.pic?` <span class="xs muted">· PIC: ${esc(t.pic)}</span>`:''}${t.due?` <span class="xs ${!t.done&&t.due<todayS()?'tx-red':'muted'}">· tenggat ${fmtD(t.due,{short:true,noDay:true})}</span>`:''}</span></label>`).join('')}</div>`:''}
+    ${(n.files||[]).length?`<div class="nt-h">Berkas catatan</div>${filesList(n.files)}`:''}
+    <div class="xs muted" style="margin-top:8px">Dicatat oleh ${esc(n.writtenBy||'-')} · ${n.updatedAt?fmtDT(n.updatedAt):''}</div>`;
+}
+function seriesTimelineHtml(a, cur){
+  const list = seriesOf(a);
+  return `<div class="tl">${list.map(x => `<div class="tl-i ${x.id===cur?'cur':''} st-${x.status}" onclick="${x.id===cur?'':`agendaDetail('${x.id}')`}">
+    <div class="tl-dot">${x.seq||1}</div><div class="grow"><div class="row wrap" style="gap:6px"><b class="small">${fmtD(x.date,{short:true})}</b><span class="xs muted">${x.start}–${x.end}</span>${badge(x.status, ASTAT)}${hasNotes(x)?`<span class="badge tone-green">${ic('file')}Notulen</span>`:''}</div>
+    ${x.notes && x.notes.decisions ? `<div class="xs muted" style="margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(x.notes.decisions)}</div>` : ''}</div></div>`).join('')}</div>`;
+}
+async function toggleAction(id, i, v, ctx){
+  const a = S().agenda.find(x=>x.id===id); a.notes.actions[i].done = v; a.notes.actions[i].doneAt = v ? nowISO() : ''; a.notes.actions[i].doneBy = v ? me().name : '';
+  await Api.save('agenda', a); render();
+  if (ctx === 'series') seriesDetail(seriesKey(a)); else if (ctx === 'detail') agendaDetail(id);
+}
+function notesForm(id, then){
+  if (!isStaff()) return;
+  const a = S().agenda.find(x=>x.id===id); if (!a) return;
+  const n = a.notes || {};
+  st.ntActions = (n.actions||[]).map(t=>({...t})); st.ntFiles = [...(n.files||[])];
+  const prev = (a.seq||1) > 1 ? seriesOf(a).filter(x => (x.seq||1) < (a.seq||1)) : [];
+  const carry = openActions(prev);
+  modal({size:'lg', title:'Notulen & Catatan Rapat', sub:`${esc(a.title)}${seqLabel(a)?' · '+seqLabel(a):''} · ${fmtD(a.date,{short:true})}, ${a.start}–${a.end}`, body:`<form id="fNt" onsubmit="event.preventDefault()">
+    ${carry.length?`<div class="alert info">${ic('info')}<div><b>Tindak lanjut terbuka dari rapat sebelumnya (${carry.length}):</b><br>${carry.map(t=>`• ${esc(t.text)}${t.pic?' — '+esc(t.pic):''} <span class="xs muted">(pertemuan ke-${t.from.seq||1})</span>`).join('<br>')}<div class="xs muted" style="margin-top:4px">Centang selesai di bagian Rangkaian Rapat bila sudah dibahas/dikerjakan.</div></div></div>`:''}
+    <div class="field"><label>Peserta yang hadir</label><input class="input" name="attendance" value="${esc(n.attendance||a.attendees||'')}"></div>
+    <div class="field"><label>Poin penting pembahasan</label><textarea class="input" name="points" rows="5" placeholder="1. …&#10;2. …">${esc(n.points||'')}</textarea></div>
+    <div class="field"><label>Keputusan / kesimpulan</label><textarea class="input" name="decisions" rows="3" placeholder="Apa yang diputuskan dalam rapat ini?">${esc(n.decisions||'')}</textarea></div>
+    <div class="field"><span class="lbl">Tindak lanjut (tugas, PIC, tenggat)</span><div id="ntAct">${ntActHtml()}</div><button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="st.ntActions.push({text:'',pic:'',due:'',done:false});$('#ntAct').innerHTML=ntActHtml()">${ic('plus')}Tambah tindak lanjut</button></div>
+    <div class="field"><span class="lbl">Unggah catatan (notulen PDF/Word, foto papan tulis, bahan paparan)</span><div class="dz" onclick="addNtFiles('${a.id}')">${ic('upload')}<div class="small">Klik untuk memilih berkas — boleh lebih dari satu${SERVER?' (tersimpan ke folder Drive dokumentasi)':''}</div></div><div id="ntFiles" style="margin-top:8px">${ntFilesHtml()}</div></div>
+  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><span style="flex:1"></span><button class="btn btn-ghost" id="bNt" onclick="saveNotes('${a.id}')">${ic('check')}Simpan Notulen</button><button class="btn btn-primary" id="bNtF" onclick="saveNotes('${a.id}','follow')">${ic('fwd')}Simpan & Jadwalkan Rapat Lanjutan</button>`});
+  if (!st.ntActions.length){ st.ntActions.push({text:'',pic:'',due:'',done:false}); $('#ntAct').innerHTML = ntActHtml(); }
+}
+function ntActHtml(){ return st.ntActions.map((t,i)=>`<div class="nt-row"><input class="input" placeholder="Tugas / tindak lanjut" value="${esc(t.text)}" oninput="st.ntActions[${i}].text=this.value" aria-label="Tindak lanjut ${i+1}"><input class="input" placeholder="PIC" value="${esc(t.pic||'')}" oninput="st.ntActions[${i}].pic=this.value" aria-label="PIC ${i+1}"><input class="input" type="date" value="${esc(t.due||'')}" onchange="st.ntActions[${i}].due=this.value" aria-label="Tenggat ${i+1}"><button type="button" class="btn btn-ghost btn-sm" aria-label="Hapus" onclick="st.ntActions.splice(${i},1);$('#ntAct').innerHTML=ntActHtml()">${ic('x')}</button></div>`).join(''); }
+function ntFilesHtml(){ return (st.ntFiles||[]).map((f,i)=>`<div class="row" style="gap:8px;margin-bottom:4px">${ic('file')}<span class="small grow">${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>`:esc(f.name)}</span><button type="button" class="btn btn-ghost btn-sm" aria-label="Hapus berkas" onclick="st.ntFiles.splice(${i},1);$('#ntFiles').innerHTML=ntFilesHtml()">${ic('x')}</button></div>`).join(''); }
+async function addNtFiles(id){
+  const a = S().agenda.find(x=>x.id===id);
+  const files = await pickFiles('', true);
+  for (const f of files){ try { const r = await Api.uploadDcm(f, {title:'Notulen — '+a.title, date:a.date, folderId:a.notesFolderId||''}, f.type.startsWith('image/') ? 1600 : 0); if (r.folderId) a.notesFolderId = r.folderId; st.ntFiles.push({name:f.name, size:f.size, url:r.url||'', id:r.id||''}); $('#ntFiles').innerHTML = ntFilesHtml(); } catch(e){ toast('Gagal mengunggah: '+errMsg(e),'error'); } }
+}
+async function saveNotes(id, then){
+  const a = S().agenda.find(x=>x.id===id); const f = formData('fNt');
+  const actions = st.ntActions.map(t=>({...t, text:(t.text||'').trim(), pic:(t.pic||'').trim()})).filter(t=>t.text);
+  if (!f.points && !f.decisions && !actions.length && !st.ntFiles.length){ toast('Isi minimal satu poin penting, keputusan, tindak lanjut, atau unggah berkas catatan.','warn'); return; }
+  await busy(then ? '#bNtF' : '#bNt', async () => {
+    const rec = {...a, notes:{attendance:f.attendance, points:f.points, decisions:f.decisions, actions, files:st.ntFiles, writtenBy:(a.notes&&a.notes.writtenBy)||me().name, editedBy:me().name, updatedAt:nowISO()}};
+    if (rec.status === 'terjadwal' && rec.date <= todayS()) rec.status = 'selesai';
+    await Api.save('agenda', rec);
+    closeModal(); render(); toast('Notulen tersimpan.');
+    if (then === 'follow') setTimeout(() => followUpForm(id), 200);
+  });
+}
+function followUpForm(id){
+  const p = S().agenda.find(x=>x.id===id); if (!p) return;
+  const list = seriesOf(p), last = list[list.length-1], root = list[0];
+  const topic = p.seriesTopic || root.title;
+  const open = openActions(list);
+  const nextSeq = Math.max(...list.map(x=>x.seq||1)) + 1;
+  const d = addDays(new Date(p.date+'T00:00:00'), 7); while ([0,6].includes(d.getDay())) d.setDate(d.getDate()+1);
+  const desc = `Rapat lanjutan (pertemuan ke-${nextSeq}) dari topik "${topic}".\nPertemuan sebelumnya: ${fmtD(last.date)}.` + (last.notes && last.notes.decisions ? `\n\nKeputusan terakhir:\n${last.notes.decisions}` : '') + (open.length ? `\n\nTindak lanjut yang perlu dilaporkan:\n${open.map(t=>`- ${t.text}${t.pic?' ('+t.pic+')':''}`).join('\n')}` : '');
+  agendaForm(null, {title:topic, category:root.category, mode:p.mode, location:p.location, link:p.link, attendees:p.attendees, pic:p.pic, priority:p.priority, date:iso(d), start:p.start, end:p.end, description:desc,
+    prep:open.map(t=>({text:`Laporan tindak lanjut: ${t.text}${t.pic?' — '+t.pic:''}`, done:false})), publicLabel:p.publicLabel, _parentId:last.id});
+}
+/* Halaman Rangkaian Rapat */
+function seriesGroups(){
+  const g = {};
+  S().agenda.filter(a => a.status !== 'dibatalkan' && (a.category === 'rapat' || a.seriesId || hasNotes(a) || S().agenda.some(x=>x.seriesId===a.id))).forEach(a => { (g[seriesKey(a)] = g[seriesKey(a)] || []).push(a); });
+  return Object.entries(g).map(([k, l]) => { l = agSorted(l); const t = todayS(); return {key:k, list:l, topic:l[0].seriesTopic || l[0].title, root:l[0], last:l[l.length-1], next:l.find(x=>x.status==='terjadwal' && x.date>=t), done:l.filter(x=>x.status==='selesai').length, open:openActions(l), notes:l.filter(hasNotes).length}; });
+}
+VIEWS.meetings = () => {
+  const q = (st.mtQ||'').toLowerCase(), fl = st.mtF||'';
+  let gs = seriesGroups().filter(g => (!q || (g.topic+' '+g.list.map(a=>(a.notes&&a.notes.points||'')+' '+(a.notes&&a.notes.decisions||'')).join(' ')).toLowerCase().includes(q))
+    && (!fl || (fl==='seri' ? g.list.length>1 : fl==='open' ? g.open.length : fl==='nonote' ? g.list.some(a=>a.status==='selesai' && !hasNotes(a)) : true)));
+  gs.sort((a,b) => (b.next?1:0)-(a.next?1:0) || b.last.date.localeCompare(a.last.date));
+  const allOpen = seriesGroups().flatMap(g=>g.open), late = allOpen.filter(t=>t.due && t.due<todayS());
+  return `<div class="stats" style="margin-bottom:16px">
+      <div class="stat"><div class="stat-l">Topik rapat</div><div class="stat-v">${seriesGroups().length}</div></div>
+      <div class="stat"><div class="stat-l">Rapat berseri</div><div class="stat-v">${seriesGroups().filter(g=>g.list.length>1).length}</div></div>
+      <div class="stat"><div class="stat-l">Tindak lanjut terbuka</div><div class="stat-v">${allOpen.length}</div></div>
+      <div class="stat"><div class="stat-l">Lewat tenggat</div><div class="stat-v ${late.length?'tx-red':''}">${late.length}</div></div></div>
+    <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari topik, poin, atau keputusan…" value="${esc(st.mtQ||'')}" oninput="st.mtQ=this.value;rerenderKeepFocus(this)" aria-label="Cari rapat"></div>
+      <select class="input" style="width:auto" onchange="st.mtF=this.value;render()" aria-label="Saring rapat"><option value="">Semua topik</option><option value="seri" ${fl==='seri'?'selected':''}>Ada rapat lanjutan</option><option value="open" ${fl==='open'?'selected':''}>Tindak lanjut terbuka</option><option value="nonote" ${fl==='nonote'?'selected':''}>Notulen belum diisi</option></select>
+      <div class="grow"></div><button class="btn btn-primary" onclick="agendaForm(null,{category:'rapat'})">${ic('plus')}Rapat Baru</button></div>
+    ${gs.length ? `<div class="mt-list">${gs.map(g => `<div class="card mt-card clickable" onclick="seriesDetail('${g.key}')"><div class="card-b">
+      <div class="row wrap" style="gap:6px;margin-bottom:6px">${catChip(g.root.category)}${g.list.length>1?`<span class="badge tone-purple">${ic('fwd')}${g.list.length} pertemuan</span>`:''}${g.open.length?`<span class="badge tone-amber">${g.open.length} tindak lanjut terbuka</span>`:''}${g.list.some(a=>a.status==='selesai'&&!hasNotes(a))?'<span class="badge tone-red">Notulen belum diisi</span>':''}</div>
+      <div class="b" style="font-size:15px">${esc(g.topic)}</div>
+      <div class="mt-steps">${g.list.map(a=>`<span class="mt-step st-${a.status} ${hasNotes(a)?'nt':''}" title="Pertemuan ke-${a.seq||1}: ${fmtD(a.date,{short:true})}">${a.seq||1}</span>`).join('<i></i>')}</div>
+      <div class="small muted">${g.next ? `Berikutnya: <b>${fmtD(g.next.date,{short:true})}, ${g.next.start}</b>` : `Terakhir: ${fmtD(g.last.date,{short:true})}`} · ${g.notes}/${g.done} notulen</div>
+      ${g.last.notes && g.last.notes.decisions ? `<div class="small" style="margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden"><b>Keputusan terakhir:</b> ${esc(g.last.notes.decisions)}</div>`:''}
+    </div></div>`).join('')}</div>` : `<div class="card">${emptyBox('list','Belum ada rapat','Rapat yang dijadwalkan akan muncul di sini beserta notulen dan rapat lanjutannya.')}</div>`}`;
+};
+function seriesDetail(key){
+  const list = agSorted(S().agenda.filter(a => seriesKey(a) === key && a.status !== 'dibatalkan')); if (!list.length) return;
+  const topic = list[0].seriesTopic || list[0].title, last = list[list.length-1], open = openActions(list);
+  modal({size:'lg', title:esc(topic), sub:`Rangkaian rapat · ${list.length} pertemuan · ${list.filter(hasNotes).length} notulen`, body:`
+    ${open.length?`<div class="alert warn">${ic('alert')}<div><b>${open.length} tindak lanjut belum selesai</b><br>${open.map(t=>`• ${esc(t.text)}${t.pic?' — '+esc(t.pic):''}${t.due?` <span class="xs ${t.due<todayS()?'tx-red':'muted'}">(tenggat ${fmtD(t.due,{short:true,noDay:true})})</span>`:''} <span class="xs muted">· dari pertemuan ke-${t.from.seq||1}</span>`).join('<br>')}</div></div>`:''}
+    <div class="series">${list.map(a => `<div class="sr-i st-${a.status}"><div class="sr-n">${a.seq||1}</div><div class="sr-b">
+      <div class="row wrap" style="gap:6px"><b>Pertemuan ke-${a.seq||1}</b><span class="small muted">${fmtD(a.date)}, ${a.start}–${a.end} · ${esc(a.location||a.mode)}</span>${badge(a.status, ASTAT)}<span class="grow"></span>
+        <button class="btn btn-ghost btn-sm" onclick="agendaDetail('${a.id}')">${ic('eye')}Detail</button>${isStaff() && canNote(a) ? `<button class="btn btn-ghost btn-sm" onclick="notesForm('${a.id}')">${ic('edit')}${hasNotes(a)?'Ubah':'Tulis'} Notulen</button>`:''}</div>
+      ${a.description && (a.seq||1)>1 ? '' : a.description ? `<div class="small muted" style="margin-top:4px">${esc(a.description).replace(/\n/g,'<br>')}</div>`:''}
+      <div style="margin-top:8px">${a.status==='terjadwal' && !hasNotes(a) ? `<div class="small muted">${a.date>=todayS()?'Belum berlangsung.':'Notulen belum diisi.'}${(a.prep||[]).length?` Persiapan ${(a.prep||[]).filter(p=>p.done).length}/${a.prep.length}.`:''}</div>` : notesHtml(a, {ctx:'series'})}</div>
+    </div></div>`).join('')}</div>`,
+    foot:`${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="printSeries('${key}')">${ic('printer')}Cetak Notulen</button>`}<button class="btn btn-ghost" onclick="copySeries('${key}')">${ic('file')}Salin Ringkasan</button><span style="flex:1"></span>${isStaff()?`<button class="btn btn-primary" onclick="followUpForm('${last.id}')">${ic('fwd')}Jadwalkan Rapat Lanjutan</button>`:''}`});
+}
+function seriesText(key){
+  const list = agSorted(S().agenda.filter(a => seriesKey(a) === key && a.status !== 'dibatalkan')); const topic = list[0].seriesTopic || list[0].title;
+  return [`RANGKAIAN RAPAT: ${topic}`, ''].concat(list.flatMap(a => { const n = a.notes||{}; return [`Pertemuan ke-${a.seq||1} — ${fmtD(a.date)}, ${a.start}–${a.end} WIB (${(ASTAT[a.status]||{}).label||a.status})`,
+    n.attendance?`Hadir: ${n.attendance}`:'', n.points?`Poin penting:\n${n.points}`:'', n.decisions?`Keputusan:\n${n.decisions}`:'', (n.actions||[]).length?`Tindak lanjut:\n${n.actions.map(t=>`[${t.done?'x':' '}] ${t.text}${t.pic?' — '+t.pic:''}${t.due?' (tenggat '+t.due+')':''}`).join('\n')}`:'', ''].filter((x,i,arr)=>x!=='' || i===arr.length-1); })).join('\n');
+}
+async function copySeries(key){ const ok = await copyText(seriesText(key)); toast(ok?'Ringkasan rangkaian rapat disalin.':'Peramban menolak menyalin otomatis.', ok?'success':'warn'); }
+function printSeries(key){
+  const list = agSorted(S().agenda.filter(a => seriesKey(a) === key && a.status !== 'dibatalkan')); const topic = list[0].seriesTopic || list[0].title;
+  const w = window.open('', '_blank'); if (!w) { toast('Izinkan pop-up untuk mencetak.','warn'); return; }
+  const br = s => esc(s||'').replace(/\n/g,'<br>');
+  w.document.write(`<html><head><title>Notulen — ${esc(topic)}</title><style>body{font-family:Arial,sans-serif;color:#15202B;padding:30px;font-size:12.5px}h1{font-size:18px;color:#0876B9;margin:12px 0 2px}h2{font-size:14px;margin:18px 0 6px;border-bottom:1px solid #CBD5E1;padding-bottom:4px}.bar{height:5px;background:linear-gradient(90deg,#0876B9 70%,#EF592F 70%)}td{vertical-align:top;padding:2px 8px 2px 0}</style></head><body><div class="bar"></div><img src="${LOGO}" height="46" style="margin-top:14px"><h1>Notulen Rangkaian Rapat</h1><div><b>${esc(topic)}</b> · Wakil Rektor Bidang Kemahasiswaan</div>
+  ${list.map(a => { const n = a.notes||{}; return `<h2>Pertemuan ke-${a.seq||1} — ${fmtD(a.date)}, ${a.start}–${a.end} WIB</h2><table><tr><td>Tempat</td><td>${esc(a.location||a.mode)}</td></tr><tr><td>Hadir</td><td>${esc(n.attendance||a.attendees||'-')}</td></tr></table>
+    ${n.points?`<p><b>Poin penting</b><br>${br(n.points)}</p>`:''}${n.decisions?`<p><b>Keputusan</b><br>${br(n.decisions)}</p>`:''}${(n.actions||[]).length?`<p><b>Tindak lanjut</b><br>${n.actions.map(t=>`${t.done?'☑':'☐'} ${esc(t.text)}${t.pic?' — '+esc(t.pic):''}${t.due?' (tenggat '+fmtD(t.due,{short:true,noDay:true})+')':''}`).join('<br>')}</p>`:''}${!hasNotes(a)?'<p><i>Notulen belum tersedia.</i></p>':''}`; }).join('')}</body></html>`);
+  w.document.close(); setTimeout(()=>w.print(), 400);
+}
+function seedSeries(data){
+  if (!data || !data.agenda) return;
+  const T = new Date(); T.setHours(0,0,0,0); const d = n => iso(addDays(T, n));
+  const base = {mode:'Luring', priority:'normal', link:'', pic:'Sekretariat Wakil Rektor', source:'internal', category:'rapat', location:'Ruang Rapat Rektorat Lt. 3', attendees:'Kabag Kemahasiswaan, Ketua Panitia PKKMB, Koordinator Fakultas', publicLabel:'Rapat Koordinasi', start:'13:00', end:'14:30', createdAt:nowISO()};
+  const r1 = {...base, id:uid('agd'), title:'Persiapan PKKMB 2027', seq:1, seriesTopic:'Persiapan PKKMB 2027', status:'selesai', date:d(-14), description:'Pembahasan konsep, jadwal, dan susunan panitia PKKMB 2027.', prep:[{text:'Draf konsep PKKMB',done:true}],
+    notes:{attendance:'WR Kemahasiswaan, Kabag Kemahasiswaan, Ketua Panitia, 8 Koordinator Fakultas', points:'1. Tema PKKMB 2027: "Unggul Berkarakter".\n2. Pelaksanaan 3 hari, hybrid untuk sesi fakultas.\n3. Kebutuhan anggaran naik ±10% karena jumlah maba bertambah.', decisions:'Konsep dan tema disetujui. Panitia diminta menyusun rundown rinci dan RAB final.', actions:[{text:'Menyusun rundown rinci 3 hari',pic:'Ketua Panitia',due:d(-7),done:true},{text:'Menyusun RAB final',pic:'Bendahara Panitia',due:d(-3),done:false},{text:'Konfirmasi narasumber kuliah umum',pic:'Kabag Kemahasiswaan',due:d(2),done:false}], files:[], writtenBy:'Sekretariat Wakil Rektor', updatedAt:new Date(Date.now()-13*864e5).toISOString()}};
+  r1.seriesId = r1.id;
+  const r2 = {...base, id:uid('agd'), title:r1.title, seq:2, seriesId:r1.id, seriesTopic:r1.title, status:'selesai', date:d(-7), description:'Rapat lanjutan (pertemuan ke-2): review rundown dan progres RAB.', prep:[{text:'Laporan tindak lanjut: Menyusun rundown rinci 3 hari — Ketua Panitia',done:true}],
+    notes:{attendance:'WR Kemahasiswaan, Kabag Kemahasiswaan, Ketua Panitia, Bendahara', points:'1. Rundown 3 hari dipresentasikan dan direvisi pada hari ke-2.\n2. RAB belum final, menunggu penawaran vendor.', decisions:'Rundown disetujui dengan revisi sesi hari ke-2. RAB final dibahas pada rapat berikutnya.', actions:[{text:'Revisi sesi hari ke-2',pic:'Ketua Panitia',due:d(1),done:false}], files:[], writtenBy:'Sekretariat Wakil Rektor', updatedAt:new Date(Date.now()-6*864e5).toISOString()}};
+  let nx = d(3); { const x = new Date(nx+'T00:00:00'); while([0,6].includes(x.getDay())) x.setDate(x.getDate()+1); nx = iso(x); }
+  const r3 = {...base, id:uid('agd'), title:r1.title, seq:3, seriesId:r1.id, seriesTopic:r1.title, status:'terjadwal', date:nx, description:`Rapat lanjutan (pertemuan ke-3) dari topik "${r1.title}".\n\nTindak lanjut yang perlu dilaporkan:\n- Menyusun RAB final (Bendahara Panitia)\n- Konfirmasi narasumber kuliah umum (Kabag Kemahasiswaan)\n- Revisi sesi hari ke-2 (Ketua Panitia)`,
+    prep:[{text:'Laporan tindak lanjut: Menyusun RAB final — Bendahara Panitia',done:false},{text:'Laporan tindak lanjut: Konfirmasi narasumber kuliah umum — Kabag Kemahasiswaan',done:false},{text:'Laporan tindak lanjut: Revisi sesi hari ke-2 — Ketua Panitia',done:false}]};
+  data.agenda.push(r1, r2, r3);
 }
 
 /* ---- Integrasi kalender & email ---- */

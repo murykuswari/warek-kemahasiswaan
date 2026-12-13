@@ -184,6 +184,28 @@ Nama pada TTE: **Dr. Mury Kuswari, S.Pd., M.Si** (dapat diubah WR di *Profil Say
 
 > **Catatan hukum.** TTE ini termasuk *tanda tangan elektronik tidak tersertifikasi*. Menurut Pasal 11 UU ITE dan PP No. 71 Tahun 2019, tanda tangan semacam ini tetap memiliki kekuatan hukum selama memenuhi syaratnya: terkait hanya dengan penanda tangan, berada dalam kuasa penanda tangan, serta perubahan tanda tangan dan dokumen dapat diketahui. Sistem ini dirancang memenuhi syarat-syarat tersebut, dan cocok untuk surat internal, rekomendasi, pengesahan proposal, dan sejenisnya. Untuk dokumen yang memerlukan kekuatan pembuktian tertinggi (kontrak dengan pihak luar, ijazah, dokumen ke kementerian), gunakan **TTE tersertifikasi** dari Penyelenggara Sertifikasi Elektronik (PSrE) berinduk Kominfo, misalnya BSrE–BSSN. Sebaiknya terbitkan juga **SK/Peraturan Rektor** yang menetapkan TTE ber-QR ini sebagai pengganti tanda tangan basah di lingkungan UEU.
 
+## Rapat, Notulen & Rapat Lanjutan
+
+Menu **Rapat & Notulen** menampilkan semua rapat per **topik**, sehingga Wakil Rektor dapat melihat satu topik rapat secara utuh dari pertemuan pertama sampai terakhir.
+
+**Mencatat notulen.** Setelah rapat berlangsung (atau saat klik **Tandai Selesai** pada agenda rapat), formulir **Notulen & Catatan Rapat** terbuka otomatis:
+- Peserta yang hadir
+- Poin penting pembahasan
+- Keputusan / kesimpulan
+- Tindak lanjut: tugas, PIC, dan tenggat. Setiap tindak lanjut bisa dicentang selesai.
+- Unggah catatan: notulen PDF/Word, foto papan tulis, bahan paparan (boleh lebih dari satu). Di Mode Server, berkas tersimpan ke folder Drive dokumentasi.
+
+Notulen juga dapat ditulis atau diubah kapan saja dari detail agenda (bagian *Notulen & catatan rapat*).
+
+**Rapat lanjutan.** Klik **Simpan & Jadwalkan Rapat Lanjutan** (di formulir notulen), **Rapat Lanjutan** (di detail agenda yang selesai), atau **Jadwalkan Rapat Lanjutan** (di halaman rangkaian rapat). Sistem otomatis:
+- **mengunci topik** agar sama dengan rapat sebelumnya, dan memberi nomor *Pertemuan ke-2, ke-3, …*;
+- menyalin tempat, peserta, PIC, dan jam rapat sebelumnya, dengan tanggal usulan satu minggu kemudian (hari kerja);
+- memasukkan **keputusan terakhir** dan **tindak lanjut yang belum selesai** ke keperluan rapat, serta menjadikannya daftar persiapan *Laporan tindak lanjut: …*.
+
+**Melihat secara utuh.** Kartu setiap topik di menu *Rapat & Notulen* menunjukkan jumlah pertemuan (bulatan 1–2–3: hijau = selesai dengan notulen, garis putus-putus = terjadwal), jadwal berikutnya, keputusan terakhir, tindak lanjut terbuka, dan tanda *Notulen belum diisi*. Klik kartu untuk membuka **rangkaian rapat**: linimasa semua pertemuan lengkap dengan poin penting, keputusan, tindak lanjut, dan berkas. Rangkaian dapat **dicetak** sebagai notulen atau **disalin** sebagai ringkasan teks. Di Daftar Agenda, rapat lanjutan bertanda *Lanjutan ke-n* dan rapat bernotulen bertanda *Notulen*.
+
+Notulen hanya dapat dilihat admin dan Wakil Rektor.
+
 ## Dokumentasi, Google Drive & Berita Website (AI pakar branding)
 
 ### Penyimpanan ke Google Drive
