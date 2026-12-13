@@ -8,6 +8,7 @@
  *  - Email         : Gmail (MailApp) — konfirmasi ke pemohon
  *  - Kalender      : Google Calendar — undangan otomatis ke pemohon & WR
  *  - Undangan email: PemindaiEmail.gs membaca Gmail WR → menu "Undangan Email"
+ *  - TTE          : tanda tangan elektronik ber-QR (logo UEU) + halaman verifikasi publik
  *
  *  LANGKAH CEPAT (detail di PANDUAN-PEMASANGAN.md):
  *   1. Isi KONFIGURASI di bawah.
@@ -44,7 +45,7 @@ const KONFIG = {
 // ===========================================================
 
 const APP_TITLE = 'Agenda Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul';
-const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox'];
+const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox', 'signatures'];
 const STAFF = ['admin', 'warek'];
 const APPLICANT = ['dosen', 'mahasiswa', 'eksternal'];
 const PUBLIC_SETTINGS = ['warekName', 'office', 'serviceHours', 'minNoticeDays'];
@@ -247,12 +248,14 @@ function apiGetData(token) {
     data.settings = {};
     PUBLIC_SETTINGS.forEach(function (k) { data.settings[k] = settings[k]; });
   }
+  try { data.settings.appUrl = ScriptApp.getService().getUrl(); } catch (e) { /* belum di-deploy */ }
   return { data: data, me: strip_(u) };
 }
 
 function apiSave(token, col, item) {
   const u = me_(token);
   if (COLLECTIONS.indexOf(col) < 0) throw new Error('Koleksi tidak dikenal.');
+  if (col === 'signatures') throw new Error('Tanda tangan elektronik hanya dapat dibuat melalui fitur Tanda Tangani (TTE).');
   if (!item || !item.id) throw new Error('Data tidak valid.');
   const existing = findById_(col, item.id);
   let merged;
@@ -300,6 +303,7 @@ function apiDelete(token, col, id) {
   if (!isStaff_(u)) throw new Error('Akses ditolak.');
   if (COLLECTIONS.indexOf(col) < 0) throw new Error('Koleksi tidak dikenal.');
   if (col === 'users' && u.role !== 'admin') throw new Error('Akses ditolak.');
+  if (col === 'signatures') throw new Error('Tanda tangan elektronik tidak dapat dihapus, hanya dapat dicabut.');
   delete_(col, id);
   return true;
 }
@@ -342,6 +346,85 @@ function apiUpload(token, name, mime, b64) {
   const id = file.getId();
   return { name: name, mime: mime, size: bytes.length, id: id, url: file.getUrl(), thumb: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w800' };
 }
+
+/* ------------------------------------------- Tanda Tangan Elektronik (TTE) */
+/** Wakil Rektor membubuhkan TTE (wajib konfirmasi kata sandi). */
+function apiSignDoc(token, docId, passHash, docNo) {
+  const u = me_(token);
+  if (u.role !== 'warek') throw new Error('Tanda tangan elektronik hanya dapat dibubuhkan oleh Wakil Rektor.');
+  const full = findById_('users', u.id);
+  if (!full || !passHash || full.passHash !== passHash) throw new Error('Kata sandi salah. Tanda tangan dibatalkan.');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  let d, sig;
+  try {
+    d = findById_('documents', docId);
+    if (!d) throw new Error('Berkas tidak ditemukan.');
+    if (d.status !== 'menunggu') throw new Error('Berkas ini tidak dalam status menunggu tanda tangan.');
+    const files = [];
+    (d.files || []).forEach(function (f) {
+      if (!f.id) return;
+      try { files.push({ name: f.name, hash: hex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, DriveApp.getFileById(f.id).getBlob().getBytes())) }); }
+      catch (e) { /* berkas tidak dapat dibaca */ }
+    });
+    const now = new Date().toISOString();
+    sig = {
+      id: 'tte_' + Utilities.getUuid().slice(0, 12), code: newTteCode_(), docId: d.id, docTitle: d.title, docType: d.type || '', docFrom: d.from || '',
+      docNo: String(docNo || '').slice(0, 80), signerName: full.name, signerTitle: full.jabatan || 'Wakil Rektor Bidang Kemahasiswaan', signerEmail: full.email,
+      signedAt: now, files: files, status: 'valid', createdAt: now, updatedAt: now
+    };
+    sig.seal = tteSeal_(sig);
+    Object.assign(d, { status: 'ditandatangani', signedAt: now, signedBy: full.name, tteId: sig.id, tteCode: sig.code, docNo: sig.docNo, updatedAt: now });
+  } finally { lock.releaseLock(); }
+  upsert_('signatures', sig);
+  upsert_('documents', d);
+  return { doc: d, sig: sig };
+}
+/** Halaman verifikasi publik (tanpa login). Hanya data yang perlu untuk memeriksa keabsahan. */
+function apiVerifyTte(code) {
+  code = String(code || '').trim().toUpperCase();
+  if (!/^UEU-TTE-[A-Z0-9-]{4,30}$/.test(code)) return { found: false };
+  const s = readAll_('signatures').filter(function (x) { return x.code === code; })[0];
+  if (!s) return { found: false };
+  return {
+    found: true, sealOk: s.seal === tteSeal_(s), status: s.status, code: s.code, docTitle: s.docTitle, docType: s.docType, docFrom: s.docFrom,
+    docNo: s.docNo, signerName: s.signerName, signerTitle: s.signerTitle, signedAt: s.signedAt, files: s.files || [],
+    revokedAt: s.revokedAt || '', revokeReason: s.revokeReason || ''
+  };
+}
+/** Cabut TTE (WR atau admin). Kode tetap tercatat dengan status DICABUT. */
+function apiRevokeTte(token, id, reason) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  if (!String(reason || '').trim()) throw new Error('Alasan pencabutan wajib diisi.');
+  const s = findById_('signatures', id);
+  if (!s) throw new Error('Data TTE tidak ditemukan.');
+  if (s.status === 'dicabut') return s;
+  Object.assign(s, { status: 'dicabut', revokedAt: new Date().toISOString(), revokedBy: u.name, revokeReason: String(reason).slice(0, 300), updatedAt: new Date().toISOString() });
+  upsert_('signatures', s);
+  return s;
+}
+// Harus identik dengan ttePayload() di index.html
+function ttePayload_(s) {
+  return [s.code, s.docId, s.docTitle, s.docNo || '', s.signerName, s.signerTitle, s.signedAt, (s.files || []).map(function (f) { return f.hash; }).join(',')].join('|');
+}
+function tteSeal_(s) {
+  const props = PropertiesService.getScriptProperties();
+  let key = props.getProperty('TTE_SECRET');
+  if (!key) { key = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('TTE_SECRET', key); }
+  return hex_(Utilities.computeHmacSha256Signature(ttePayload_(s), key));
+}
+function newTteCode_() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const used = {}; readAll_('signatures').forEach(function (x) { used[x.code] = true; });
+  let code;
+  do {
+    const h = Utilities.getUuid().replace(/-/g, '');
+    let r = ''; for (let i = 0; i < 8; i++) r += A[parseInt(h.substr(i * 2, 2), 16) % 32];
+    code = 'UEU-TTE-' + Utilities.formatDate(new Date(), TZ, 'yyyy') + '-' + r;
+  } while (used[code]);
+  return code;
+}
+function hex_(bytes) { return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join(''); }
 
 /** Kirim email (dan undangan Google Calendar bila msg.calendar diisi). */
 function apiNotify(token, msg) {

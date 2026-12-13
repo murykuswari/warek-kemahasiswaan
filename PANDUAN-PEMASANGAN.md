@@ -9,6 +9,7 @@ Dashboard untuk mengelola jadwal Wakil Rektor (WR) Bidang Kemahasiswaan: agenda,
 | `index.html` | Seluruh aplikasi (tampilan + logika) dalam satu file. Logo Esa Unggul sudah tertanam. |
 | `apps-script/Code.gs` | Backend Google Apps Script: database Google Sheets, Gmail, Google Calendar, Drive. |
 | `apps-script/PemindaiEmail.gs` | Pemindai Gmail WR: email undangan → menu *Undangan Email* di dashboard. Dipasang di akun mury@esaunggul.ac.id. |
+| `contoh-TTE-UEU-TTE-2026-DEMO0001.png` | Contoh cap tanda tangan elektronik (QR berlogo Esa Unggul) siap tempel. |
 | `apps-script/appsscript.json` | Pengaturan proyek Apps Script (zona waktu Asia/Jakarta, izin akses). |
 
 ## Dua mode penggunaan
@@ -122,11 +123,37 @@ Email undangan ke mury@esaunggul.ac.id
 
 ## Fitur per peran
 
-**Wakil Rektor**: beranda harian (agenda hari ini dengan progres persiapan, 7 hari ke depan), panel *Perlu Keputusan Anda*, *Undangan dari Email* untuk divalidasi, berkas menunggu tanda tangan, kalender bulanan berwarna per kategori, dokumentasi kegiatan.
+**Wakil Rektor**: tanda tangan elektronik ber-QR, beranda harian (agenda hari ini dengan progres persiapan, 7 hari ke depan), panel *Perlu Keputusan Anda*, *Undangan dari Email* untuk divalidasi, berkas menunggu tanda tangan, kalender bulanan berwarna per kategori, dokumentasi kegiatan.
 
 **Admin Rektorat**: semua fitur WR ditambah verifikasi pengajuan, validasi undangan dari email, pembuatan agenda internal, pembukaan slot ketersediaan massal (rentang tanggal, hari, durasi, jeda; slot yang bentrok dilewati otomatis), manajemen berkas TTD, input dokumentasi, manajemen pengguna, riwayat email, pengaturan, dan ekspor CSV agenda.
 
 **Dosen / Mahasiswa / Pihak Luar**: biodata, jadwal tersedia, formulir pengajuan 4 langkah, pelacakan status (Diajukan → Verifikasi → Keputusan → Terjadwal), notifikasi, perbaikan & pengiriman ulang jika diminta revisi, tombol tambah ke Google Calendar.
+
+## Tanda Tangan Elektronik (TTE) dengan QR berlogo Esa Unggul
+
+Wakil Rektor dapat menandatangani berkas secara elektronik sebagai pengganti tanda tangan basah.
+
+**Menandatangani** (akun Wakil Rektor): buka *Berkas & Tanda Tangan* → **Tanda Tangani (TTE)**. Isi nomor surat bila ada, masukkan **kata sandi akun** sebagai konfirmasi, centang pernyataan persetujuan, lalu klik **Tanda Tangani Secara Elektronik**. Sistem akan:
+1. membuat **kode TTE unik**, mis. `UEU-TTE-2026-7KQ2M9XA`;
+2. menghitung **sidik jari SHA-256** setiap lampiran digital, sehingga perubahan berkas sekecil apa pun dapat diketahui;
+3. mengunci data tersebut dengan **segel HMAC-SHA256** memakai kunci rahasia yang tersimpan di server (Script Properties `TTE_SECRET`). Data yang diubah langsung di spreadsheet akan terdeteksi sebagai **TIDAK SAH**;
+4. membuat **kode QR dengan logo Esa Unggul kecil di tengah**. Kode QR memakai tingkat koreksi galat tertinggi (H), sehingga tetap terbaca walau tertutup logo;
+5. memberi tahu pemohon lewat notifikasi dan email yang memuat kode verifikasi dan tombol *Cek Keabsahan*.
+
+**Memakai hasil TTE:**
+- **Unduh QR (PNG)**: cap TTE siap ditempel di Word/PDF pada posisi tanda tangan.
+- **Lembar Pengesahan**: halaman resmi berkop UEU dengan QR pada blok tanda tangan. Dapat dicetak atau disimpan sebagai PDF untuk dilampirkan pada dokumen.
+
+**Memeriksa keabsahan (siapa pun, tanpa login):** pindai QR dengan kamera HP. Cara lain: buka tautan *Cek keabsahan tanda tangan elektronik* di halaman masuk, lalu ketik kodenya. Hasil yang mungkin muncul:
+- ✅ **TANDA TANGAN ELEKTRONIK SAH**: penanda tangan, jabatan, waktu, dokumen, nomor, dan segel terverifikasi.
+- ❌ **TIDAK DITEMUKAN — TIDAK SAH**: kode tidak terdaftar (QR palsu atau buatan sendiri).
+- ❌ **TIDAK SAH — DATA TIDAK UTUH**: data TTE diubah setelah ditandatangani.
+- ⚠️ **TANDA TANGAN DICABUT**: dicabut oleh WR/admin, beserta alasannya.
+- **Cocokkan berkas**: penerima dapat memilih berkas yang ia terima untuk dibandingkan sidik jarinya dengan berkas asli. Pemeriksaan berjalan di perangkat penerima, berkas tidak diunggah.
+
+**Aturan keamanan:** hanya akun Wakil Rektor yang dapat membubuhkan TTE, dan wajib dengan kata sandi. Data TTE tidak dapat dibuat atau dihapus lewat jalur lain, hanya dapat **dicabut**. Admin tetap dapat mencatat **TTD basah** untuk berkas yang ditandatangani manual.
+
+> **Catatan hukum.** TTE ini termasuk *tanda tangan elektronik tidak tersertifikasi*. Menurut Pasal 11 UU ITE dan PP No. 71 Tahun 2019, tanda tangan semacam ini tetap memiliki kekuatan hukum selama memenuhi syaratnya: terkait hanya dengan penanda tangan, berada dalam kuasa penanda tangan, serta perubahan tanda tangan dan dokumen dapat diketahui. Sistem ini dirancang memenuhi syarat-syarat tersebut, dan cocok untuk surat internal, rekomendasi, pengesahan proposal, dan sejenisnya. Untuk dokumen yang memerlukan kekuatan pembuktian tertinggi (kontrak dengan pihak luar, ijazah, dokumen ke kementerian), gunakan **TTE tersertifikasi** dari Penyelenggara Sertifikasi Elektronik (PSrE) berinduk Kominfo, misalnya BSrE–BSSN. Sebaiknya terbitkan juga **SK/Peraturan Rektor** yang menetapkan TTE ber-QR ini sebagai pengganti tanda tangan basah di lingkungan UEU.
 
 ## Privasi jadwal Wakil Rektor
 
@@ -139,6 +166,7 @@ Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** s
 - Berkas di Google Drive dibagikan terbatas ke domain esaunggul.ac.id.
 - Database (Google Sheets) dan folder Drive hanya dapat diakses pemilik akun pemasang dan akun pemindai email (mury@esaunggul.ac.id). Jangan bagikan spreadsheet tersebut ke pihak lain.
 - Undangan dari email hanya terlihat oleh admin dan Wakil Rektor, tidak pernah oleh pemohon.
+- Halaman verifikasi TTE hanya menampilkan data yang diperlukan untuk memeriksa keabsahan (tanpa email, catatan, atau data pemohon). Jangan pernah membagikan nilai `TTE_SECRET`.
 - Lupa kata sandi admin: ubah email & sandi di fungsi `resetSandiManual()` pada Code.gs, lalu jalankan dari editor.
 
 ## Batasan yang perlu diketahui
