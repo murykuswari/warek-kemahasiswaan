@@ -7,6 +7,7 @@
  *  - Berkas & foto : Google Drive (folder dibuat otomatis)
  *  - Email         : Gmail (MailApp) — konfirmasi ke pemohon
  *  - Kalender      : Google Calendar — undangan otomatis ke pemohon & WR
+ *  - Undangan email: PemindaiEmail.gs membaca Gmail WR → menu "Undangan Email"
  *
  *  LANGKAH CEPAT (detail di PANDUAN-PEMASANGAN.md):
  *   1. Isi KONFIGURASI di bawah.
@@ -25,6 +26,9 @@ const KONFIG = {
   WAREK_EMAIL: 'warek.kemahasiswaan@esaunggul.ac.id',
   WAREK_NAMA: 'Dr. Mury Kuswari',
   WAREK_SAPAAN: 'Pak Dr. Mury Kuswari',            // sapaan di beranda setelah login
+  // Kotak email yang dipindai untuk undangan (file PemindaiEmail.gs).
+  // Akun ini otomatis diberi akses edit ke database saat setup().
+  EMAIL_UNDANGAN: 'mury@esaunggul.ac.id',
   // Kata sandi awal kedua akun di atas — WAJIB diganti setelah login pertama
   SANDI_AWAL: 'GantiSegera#2026',
   // Kalender tujuan. Kosongkan = kalender utama akun pemasang.
@@ -40,7 +44,7 @@ const KONFIG = {
 // ===========================================================
 
 const APP_TITLE = 'Agenda Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul';
-const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox'];
+const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox'];
 const STAFF = ['admin', 'warek'];
 const APPLICANT = ['dosen', 'mahasiswa', 'eksternal'];
 const PUBLIC_SETTINGS = ['warekName', 'office', 'serviceHours', 'minNoticeDays'];
@@ -102,7 +106,14 @@ function setup() {
     upsert_('users', newUser_({ role: 'warek', name: KONFIG.WAREK_NAMA, email: KONFIG.WAREK_EMAIL.toLowerCase(), unit: 'Rektorat Universitas Esa Unggul', jabatan: 'Wakil Rektor Bidang Kemahasiswaan', greet: KONFIG.WAREK_SAPAAN }));
     created.push('WAREK  : ' + KONFIG.WAREK_EMAIL);
   }
+  const pemindai = String(KONFIG.EMAIL_UNDANGAN || '').trim().toLowerCase();
+  const pemilik = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
+  if (pemindai && pemindai !== pemilik) {
+    try { ss.addEditor(pemindai); Logger.log('Akses edit database diberikan ke ' + pemindai + ' (untuk pemindai email).'); }
+    catch (e) { Logger.log('Catatan: gagal membagikan database ke ' + pemindai + ' — bagikan manual sebagai Editor. ' + e); }
+  }
   Logger.log('Database  : ' + ss.getUrl());
+  Logger.log('DB_ID     : ' + ss.getId() + '   ← salin ke PemindaiEmail.gs bila pemindai dipasang di akun lain');
   Logger.log('Folder    : ' + DriveApp.getFolderById(props.getProperty('FOLDER_ID')).getUrl());
   if (created.length) Logger.log('Akun dibuat (sandi awal: ' + KONFIG.SANDI_AWAL + ')\n' + created.join('\n'));
   Logger.log('Setup selesai. Lanjutkan: Deploy ▸ New deployment ▸ Web app.');

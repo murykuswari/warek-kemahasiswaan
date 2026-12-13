@@ -4,10 +4,7 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 
 - `index.html`: aplikasi lengkap. Buka langsung di browser untuk Mode Demo.
 - `apps-script/`: backend Google Apps Script (Google Sheets, Gmail, Google Calendar, Drive).
+- `apps-script/PemindaiEmail.gs`: email undangan yang masuk ke mury@esaunggul.ac.id otomatis tampil di menu *Undangan Email*, lalu divalidasi admin/WR menjadi agenda.
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.
-
-## Demo website
-
-- `web-demo/index.html`: versi untuk dipublikasikan sebagai website demo. Tombol unduh dan cetak disembunyikan karena halaman web yang di-embed tidak mengizinkannya.

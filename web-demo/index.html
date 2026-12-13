@@ -324,6 +324,9 @@ textarea.input{min-height:90px;resize:vertical}
 .checklist label{display:flex;gap:9px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--line-2);font-size:13px;cursor:pointer}
 .checklist input{width:16px;height:16px;accent-color:var(--green)}
 .checklist .done{text-decoration:line-through;color:var(--muted)}
+.mailbody{white-space:pre-wrap;word-break:break-word;background:#F8FAFC;border:1px solid var(--line);border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.6;max-height:340px;overflow:auto}
+.inb-card{padding:16px 18px;border-bottom:1px solid var(--line)}.inb-card:last-child{border-bottom:0}
+.inb-card .chips{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 10px;font-size:13px;color:var(--ink-2,#334155)}.inb-card .chips span{display:inline-flex;align-items:center;gap:5px}.inb-card .chips svg{width:14px;height:14px;opacity:.7}
 .notebox{background:#FFFBEA;border:1px solid #F3E3A8;border-radius:10px;padding:10px 12px;font-size:13px}
 
 /* overlays */
@@ -541,7 +544,7 @@ function toast(msg, type='ok'){
 }
 
 /* ---------- Data & API ---------- */
-const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox'];
+const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox','inbox'];
 const DB = { data:null, token:null, me:null };
 const S = () => DB.data;
 const settings = () => DB.data.settings || {};
@@ -558,6 +561,7 @@ const Api = {
     } else {
       const raw = localStorage.getItem(LS_KEY);
       DB.data = raw ? JSON.parse(raw) : seed();
+      if (raw && !DB.data.inbox){ DB.data.inbox = inboxSamples(); persistLocal(); }
       COLS.forEach(c => DB.data[c] = DB.data[c] || []);
       const wr = DB.data.users.find(u => u.id === 'usr_warek');
       if (raw && wr && wr.name === 'Wakil Rektor Bidang Kemahasiswaan') { wr.name = 'Dr. Mury Kuswari'; wr.greet = 'Pak Dr. Mury Kuswari'; if (DB.data.settings) DB.data.settings.warekName = 'Dr. Mury Kuswari'; persistLocal(); }
@@ -739,7 +743,7 @@ function seed(){
     {id:uid('ntf'), userId:'usr_ext', text:'Pengajuan "Penjajakan kerja sama program magang bersertifikat" disetujui. Undangan kalender telah dikirim.', at:new Date(Date.now()-60*36e5).toISOString(), read:false, ref:requests[3].id},
     {id:uid('ntf'), userId:'usr_mhs2', text:'Pengajuan "Pengesahan proposal Festival Komunikasi 2027" perlu revisi.', at:new Date(Date.now()-44*36e5).toISOString(), read:false, ref:requests[4].id}
   ];
-  return {users, slots, agenda, requests, documents, documentation, notifications, outbox:[], settings:{warekName:'Dr. Mury Kuswari', warekEmail:'warek.kemahasiswaan@esaunggul.ac.id', office:'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk', serviceHours:'Senin–Jumat, 09.00–16.00 WIB', minNoticeDays:1, _needPw:true}};
+  return {users, slots, agenda, requests, documents, documentation, notifications, outbox:[], inbox:inboxSamples(), settings:{warekName:'Dr. Mury Kuswari', warekEmail:'warek.kemahasiswaan@esaunggul.ac.id', office:'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk', serviceHours:'Senin–Jumat, 09.00–16.00 WIB', minNoticeDays:1, _needPw:true}};
 }
 async function seedPasswords(){
   if (SERVER || !settings()._needPw) return;
@@ -755,7 +759,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 /* ---------- State & Router ---------- */
-const st = { route:'home', loginTab:'masuk', cal:null, calSel:null, calHide:{}, calSlots:true, agFilter:{range:'upcoming', cat:'', status:'', q:''}, reqTab:'aktif', reqQ:'', docTab:'menunggu', dcmQ:'', dcmCat:'', userQ:'', wiz:null, notifOpen:false, slotWeek:0 };
+const st = { route:'home', loginTab:'masuk', cal:null, calSel:null, calHide:{}, calSlots:true, agFilter:{range:'upcoming', cat:'', status:'', q:''}, reqTab:'aktif', reqQ:'', inbTab:'baru', docTab:'menunggu', dcmQ:'', dcmCat:'', userQ:'', wiz:null, notifOpen:false, slotWeek:0 };
 const me = () => DB.me;
 const isStaff = () => me() && ['admin','warek'].includes(me().role);
 const isAdmin = () => me() && me().role === 'admin';
@@ -768,6 +772,7 @@ const NAV = {
     {id:'agenda', label:'Daftar Agenda', icon:'list'},
     {sec:'Layanan'},
     {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
+    {id:'inbox', label:'Undangan Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
     {id:'slots', label:'Slot Ketersediaan', icon:'grid'},
     {id:'documents', label:'Berkas & Tanda Tangan', icon:'pen', count:()=>S().documents.filter(d=>d.status==='menunggu').length},
     {id:'documentation', label:'Dokumentasi Kegiatan', icon:'camera'},
@@ -788,7 +793,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya'};
+const TITLES = {home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -844,6 +849,7 @@ function myNotifs(){
     const out = [];
     S().requests.filter(r => r.status==='menunggu' && isAdmin()).forEach(r => out.push({id:'s'+r.id, text:`Pengajuan baru dari ${r.applicant.name}: "${r.title}"`, at:r.createdAt, ref:r.id, kind:'req'}));
     S().requests.filter(r => r.status==='pertimbangan').forEach(r => out.push({id:'p'+r.id, text:`Menunggu keputusan Wakil Rektor: "${r.title}"`, at:r.updatedAt||r.createdAt, ref:r.id, kind:'req'}));
+    S().inbox.filter(m => m.status==='baru').forEach(m => out.push({id:'m'+m.id, text:`Undangan email dari ${m.fromName||m.from}: "${m.subject}"`, at:m.receivedAt, ref:m.id, kind:'inbox'}));
     S().documents.filter(d => d.status==='menunggu' && d.deadline && d.deadline <= todayS()).forEach(d => out.push({id:'d'+d.id, text:`Berkas jatuh tempo: ${d.title}`, at:d.createdAt, ref:d.id, kind:'doc'}));
     const seen = settings()['seen_'+me().id] || [];
     return out.map(n => ({...n, read: seen.includes(n.id)})).sort((a,b)=>b.at.localeCompare(a.at));
@@ -863,7 +869,7 @@ async function markAllRead(){
 }
 async function openNotif(id, ref, kind){
   st.notifOpen = false;
-  if (isStaff()){ const seen = new Set(settings()['seen_'+me().id] || []); seen.add(id); await Api.saveSettings({['seen_'+me().id]:[...seen]}); render(); if (kind==='doc') { go('documents'); } else reqDetail(ref); }
+  if (isStaff()){ const seen = new Set(settings()['seen_'+me().id] || []); seen.add(id); await Api.saveSettings({['seen_'+me().id]:[...seen]}); render(); if (kind==='doc') { go('documents'); } else if (kind==='inbox') { go('inbox'); inboxDetail(ref); } else reqDetail(ref); }
   else { const n = S().notifications.find(x=>x.id===id); if (n && !n.read){ n.read = true; await Api.save('notifications', n); } render(); if (ref) myReqDetail(ref); }
 }
 async function pushNotif(userId, text, ref){ if (!userId) return; await Api.save('notifications', {id:uid('ntf'), userId, text, ref, at:nowISO(), read:false}); }
@@ -1020,6 +1026,7 @@ function homeStaff(){
   const week = activeAgenda().filter(a => a.date >= ws && a.date <= we);
   const pendingWR = S().requests.filter(r => r.status === 'pertimbangan');
   const pendingAdm = S().requests.filter(r => r.status === 'menunggu');
+  const inbNew = S().inbox.filter(m => m.status === 'baru').sort((a,b)=>b.receivedAt.localeCompare(a.receivedAt));
   const docsWait = S().documents.filter(d => d.status === 'menunggu').sort((a,b)=>(a.deadline||'9').localeCompare(b.deadline||'9'));
   const next7 = agSorted(activeAgenda().filter(a => a.date > t && a.date <= iso(addDays(parseD(t),7))));
   const h = new Date().getHours(); const greet = h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam';
@@ -1030,8 +1037,8 @@ function homeStaff(){
   const byCat = Object.keys(CATS).map(k => [k, activeAgenda().filter(a => a.category===k && a.date.startsWith(monthPrefix)).length]);
   const maxCat = Math.max(1, ...byCat.map(x=>x[1]));
   const summary = isWarek()
-    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.`
-    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.`;
+    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.${inbNew.length ? ` Ada <b>${inbNew.length} undangan baru</b> dari email yang menunggu validasi.` : ''}`
+    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} undangan email</b> perlu divalidasi.` : ''}`;
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
     <div class="acts">${isAdmin()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
@@ -1053,6 +1060,8 @@ function homeStaff(){
         ${pendingWR.length ? pendingWR.map(r => reqMini(r)).join('') : emptyBox('checkc','Semua sudah diputuskan','Pengajuan yang diteruskan admin akan tampil di sini.')}</div></div>`
       : `<div class="card"><div class="card-h"><h3>Antrian Verifikasi</h3><span class="badge tone-orange">${pendingAdm.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('requests')">Kelola</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${pendingAdm.length ? pendingAdm.slice(0,5).map(r => reqMini(r)).join('') : emptyBox('checkc','Antrian kosong','Tidak ada pengajuan baru.')}</div></div>`}
+      <div class="card"><div class="card-h"><h3>Undangan dari Email</h3><span class="badge tone-${inbNew.length?'orange':'gray'}">${inbNew.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('inbox')">Validasi</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+        ${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${ic('cal')}${m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>
       <div class="card"><div class="card-h"><h3>Berkas Menunggu Tanda Tangan</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('documents')">Lihat</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${docsWait.length ? docsWait.slice(0,5).map(d => `<div class="li clickable" onclick="docDetail('${d.id}')"><div class="kpi" style="padding:0"><div class="ic tone-amber" style="width:34px;height:34px">${ic('file')}</div></div><div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${esc(d.from)}</span><span>${ic('clock')}${d.deadline? (d.deadline<t?'<b style="color:var(--red)">Lewat '+relDay(d.deadline)+'</b>': d.deadline===t?'<b style="color:var(--orange)">Hari ini</b>':relDay(d.deadline)):'Tanpa tenggat'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada berkas tertunda','Semua berkas sudah ditandatangani.')}</div></div>
       ${isAdmin() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
@@ -1205,7 +1214,7 @@ function agendaDetail(id){
       <dt>Peserta / pihak</dt><dd>${esc(a.attendees||'-')}</dd>
       <dt>PIC</dt><dd>${esc(a.pic||'-')}</dd>
       <dt>Terlihat oleh pemohon</dt><dd>${esc(a.publicLabel || 'Sudah ada agenda')} <span class="xs muted">(tanpa detail kegiatan)</span></dd>
-      <dt>Sumber</dt><dd>${a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
+      <dt>Sumber</dt><dd>${a.source==='email' ? (() => { const m = S().inbox.find(x=>x.id===a.inboxId); return m ? `Undangan email dari ${esc(m.fromName||m.from)} <a style="cursor:pointer" onclick="inboxDetail('${m.id}')">(lihat email)</a>` : 'Undangan email'; })() : a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
     </dl></div>
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
     <div class="sec"><h4>Kebutuhan & persiapan (${prep.filter(p=>p.done).length}/${prep.length})</h4>
@@ -1226,8 +1235,9 @@ function filesList(files){
 }
 function agendaForm(id, preset={}){
   if (!isStaff()) return;
-  const a = id ? S().agenda.find(x=>x.id===id) : {title:'', category:'rapat', date:preset.date||todayS(), start:'09:00', end:'10:00', mode:'Luring', location:settings().office||'', link:'', attendees:'', pic:me().name, description:'', prep:[], priority:'normal', ...preset};
-  modal({title: id ? 'Ubah Agenda' : 'Tambah Agenda Baru', sub:'Agenda internal, rapat pimpinan, atau undangan yang diterima.', size:'lg', body:`
+  const {inboxId, inviterEmail, ...pre} = preset;
+  const a = id ? S().agenda.find(x=>x.id===id) : {title:'', category:'rapat', date:pre.date||todayS(), start:'09:00', end:'10:00', mode:'Luring', location:settings().office||'', link:'', attendees:'', pic:me().name, description:'', prep:[], priority:'normal', ...pre};
+  modal({title: id ? 'Ubah Agenda' : inboxId ? 'Validasi Undangan → Agenda' : 'Tambah Agenda Baru', sub: inboxId ? 'Periksa data yang terbaca otomatis dari email, lengkapi bila perlu, lalu simpan ke agenda.' : 'Agenda internal, rapat pimpinan, atau undangan yang diterima.', size:'lg', body:`
     <form id="fAg" onsubmit="event.preventDefault();saveAgenda('${id||''}')">
       <div class="field"><label>Nama kegiatan <span class="req">*</span></label><input class="input" name="title" value="${esc(a.title)}" placeholder="mis. Rapat Pimpinan Universitas"></div>
       <div class="f3">
@@ -1257,6 +1267,7 @@ function agendaForm(id, preset={}){
       <div class="field"><label>Agenda / keperluan rapat</label><textarea class="input" name="description" placeholder="Pokok bahasan, tujuan, keputusan yang diharapkan…">${esc(a.description)}</textarea></div>
       <div class="field"><label>Kebutuhan & persiapan</label><textarea class="input" name="prep" placeholder="Satu kebutuhan per baris, mis.&#10;Naskah sambutan&#10;Berkas SK untuk ditandatangani">${esc((a.prep||[]).map(p=>p.text).join('\n'))}</textarea><span class="hint">Akan menjadi daftar periksa (checklist) di detail agenda.</span></div>
       ${SERVER ? `<label class="check"><input type="checkbox" name="sync" ${!id || a.calendarEventId ? 'checked':''}>Sinkronkan ke Google Calendar Wakil Rektor</label>` : ''}
+      ${preset.inboxId ? `<input type="hidden" name="inboxId" value="${esc(preset.inboxId)}"><label class="check"><input type="checkbox" name="replyInviter">Kirim email konfirmasi kehadiran ke pengundang (${esc(preset.inviterEmail||'')})</label>` : ''}
     </form>`,
     foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bAg" onclick="saveAgenda('${id||''}')">${ic('check')}Simpan Agenda</button>`});
   agConflict(id);
@@ -1281,8 +1292,19 @@ async function saveAgenda(id){
     const a = Object.assign(old ? {...old} : {id:uid('agd'), status:'terjadwal', source:'internal', createdAt:nowISO()}, {title:f.title, category:f.category, priority:f.priority, mode:f.mode, date:f.date, start:f.start, end:f.end, location:f.location, link:f.link, attendees:f.attendees, pic:f.pic, description:f.description, prep, publicLabel: f.publicLabelSel==='__custom' ? (f.publicLabelCustom||'').slice(0,40) : f.publicLabelSel});
     delete a.publicLabelSel; delete a.publicLabelCustom;
     delete a.sync;
+    const inb = !id && f.inboxId ? S().inbox.find(m => m.id === f.inboxId) : null;
+    if (inb){ a.source = 'email'; a.inboxId = inb.id; }
     if (SERVER && f.sync){ try { const r = await Api.calendar(a.calendarEventId ? 'update':'create', calPayload(a)); if (r && r.eventId) a.calendarEventId = r.eventId; } catch(e){ toast('Agenda tersimpan, tetapi sinkron Google Calendar gagal: '+errMsg(e),'warn'); } }
-    await Api.save('agenda', a); closeModal(); render(); toast(id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
+    await Api.save('agenda', a);
+    if (inb){
+      await Api.save('inbox', {...inb, status:'diterima', agendaId:a.id, decidedBy:me().name, decidedAt:nowISO()});
+      let rec = null;
+      if (f.replyInviter){ try { rec = await Api.notify({to:inb.from, relatedId:inb.id, subject:`Re: ${inb.subject}`, html:emailTpl({heading:'Konfirmasi Kehadiran', tone:'#15925F', intro:`Yth. ${inb.fromName||'Bapak/Ibu'}, terima kasih atas undangannya. Dengan ini kami konfirmasikan bahwa ${settings().warekName||'Wakil Rektor Bidang Kemahasiswaan'}, Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul, telah menjadwalkan kegiatan berikut.`, rows:[['Kegiatan',a.title],['Waktu',`${fmtD(a.date)}, ${timeStr(a)}`],['Tempat',a.location],['Tautan',a.link]]})}); } catch(e){ toast('Agenda tersimpan, tetapi email konfirmasi gagal: '+errMsg(e),'warn'); } }
+      closeModal(); render(); toast('Undangan divalidasi dan masuk ke agenda.');
+      if (rec && !SERVER) mailResultModal({...rec});
+      return;
+    }
+    closeModal(); render(); toast(id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
   });
 }
 function cancelAgenda(id){
@@ -1349,6 +1371,138 @@ function mailResultModal(rec, extra=''){
   const fr = $('#mailFrame'); if (fr) fr.srcdoc = rec.html;
 }
 function htmlToText(h){ const d = document.createElement('div'); d.innerHTML = h.replace(/<\/(tr|p|h1|div)>/g,'\n').replace(/<\/td><td/g,': </td><td'); return d.textContent.replace(/\n\s*\n+/g,'\n\n').trim(); }
+
+/* ---- Undangan dari Email (kotak masuk WR) ---- */
+const INB_STAT = {baru:{label:'Perlu validasi', tone:'orange'}, diterima:{label:'Masuk agenda', tone:'green'}, diabaikan:{label:'Diabaikan', tone:'gray'}};
+const INB_EMAIL = 'mury@esaunggul.ac.id';
+function inboxSamples(){
+  const T = new Date(); T.setHours(0,0,0,0);
+  const d = n => iso(addDays(T, n));
+  const ago = h => new Date(Date.now() - h*36e5).toISOString();
+  return [
+    {id:'inb_demo1', messageId:'demo1', threadId:'', from:'panitia.seminar@univ-contoh.ac.id', fromName:'Panitia Seminar Nasional Kepemudaan', subject:'Undangan Narasumber Seminar Nasional "Pemuda dan Kepemimpinan Digital"', receivedAt:ago(3), source:'teks', confidence:'tinggi',
+      body:`Yth. Bapak Dr. Mury Kuswari\nWakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul\n\nDengan hormat,\nKami mengundang Bapak sebagai narasumber pada Seminar Nasional "Pemuda dan Kepemimpinan Digital" yang akan dilaksanakan pada:\n\nHari/Tanggal : ${fmtD(d(11))}\nPukul        : 09.00 – 12.00 WIB\nTempat       : Auditorium Gedung Rektorat Universitas Contoh, Jakarta\n\nKerangka acuan (TOR) kami lampirkan. Besar harapan kami Bapak berkenan hadir.\n\nHormat kami,\nKetua Panitia`,
+      detected:{title:'Narasumber Seminar Nasional "Pemuda dan Kepemimpinan Digital"', date:d(11), start:'09:00', end:'12:00', location:'Auditorium Gedung Rektorat Universitas Contoh, Jakarta', link:'', category:'undangan'},
+      attachments:[{name:'TOR Seminar Nasional.pdf', url:''}], status:'baru', createdAt:ago(3)},
+    {id:'inb_demo2', messageId:'demo2', threadId:'', from:'bem.psikologi@student.esaunggul.ac.id', fromName:'BEM Fakultas Psikologi', subject:'Permohonan Sambutan Pembukaan Psychology Fair 2026', receivedAt:ago(20), source:'teks', confidence:'tinggi',
+      body:`Kepada Yth.\nWakil Rektor Bidang Kemahasiswaan\n\nKami dari BEM Fakultas Psikologi memohon kesediaan Bapak untuk memberikan sambutan sekaligus membuka acara Psychology Fair 2026.\n\nTanggal: ${fmtD(d(6))}\nWaktu: pukul 13.00 - 14.00 WIB\nBertempat di Aula Kampus Kebon Jeruk\n\nTerima kasih atas perhatian Bapak.\n\nKetua BEM Fakultas Psikologi`,
+      detected:{title:'Sambutan Pembukaan Psychology Fair 2026', date:d(6), start:'13:00', end:'14:00', location:'Aula Kampus Kebon Jeruk', link:'', category:'undangan'},
+      attachments:[], status:'baru', createdAt:ago(20)},
+    {id:'inb_demo3', messageId:'demo3', threadId:'', from:'sekretariat@forumwr-contoh.org', fromName:'Sekretariat Forum WR III PTS Jakarta', subject:'Invitation: Rapat Koordinasi Forum WR III PTS Jakarta', receivedAt:ago(28), source:'ics', confidence:'tinggi',
+      body:`Anda diundang ke acara berikut.\n\nRapat Koordinasi Forum WR III PTS Jakarta\n${fmtD(d(4))} · 10:00 – 12:00 (WIB)\nZoom: https://zoom.us/j/1234567890\n\nAgenda: persiapan kompetisi mahasiswa antar-PTS dan program beasiswa bersama.`,
+      detected:{title:'Rapat Koordinasi Forum WR III PTS Jakarta', date:d(4), start:'10:00', end:'12:00', location:'Daring (Zoom)', link:'https://zoom.us/j/1234567890', category:'rapat'},
+      attachments:[{name:'invite.ics', url:''}], status:'baru', createdAt:ago(28)}
+  ];
+}
+const INB_SIM = [
+  n => ({from:'hima.ti@student.esaunggul.ac.id', fromName:'HIMA Teknik Informatika', subject:'Undangan Pelantikan Pengurus HIMA TI Periode 2027', source:'teks', confidence:'sedang',
+    body:`Dengan hormat,\nKami mengundang Bapak Wakil Rektor Bidang Kemahasiswaan untuk hadir dan melantik pengurus HIMA Teknik Informatika periode 2027.\n\nAcara akan dilaksanakan pada ${fmtD(n(9))} di Ruang Serbaguna Lt. 5. Waktu menyusul.\n\nHormat kami,\nKetua HIMA TI`,
+    detected:{title:'Pelantikan Pengurus HIMA TI Periode 2027', date:n(9), start:'', end:'', location:'Ruang Serbaguna Lt. 5', link:'', category:'undangan'}, attachments:[]}),
+  n => ({from:'humas@kemdikti-contoh.go.id', fromName:'Humas Direktorat Kemahasiswaan', subject:'Undangan Webinar Sosialisasi Program Kompetisi Kampus Merdeka', source:'teks', confidence:'tinggi',
+    body:`Yth. Wakil Rektor Bidang Kemahasiswaan\n\nKami mengundang Bapak/Ibu pada Webinar Sosialisasi Program Kompetisi yang diselenggarakan secara daring.\n\nHari, tanggal: ${fmtD(n(8))}\nPukul: 13.30 – 15.30 WIB\nTautan: https://meet.google.com/abc-defg-hij\n\nAtas perhatiannya kami ucapkan terima kasih.`,
+    detected:{title:'Webinar Sosialisasi Program Kompetisi Kampus Merdeka', date:n(8), start:'13:30', end:'15:30', location:'Daring (Google Meet)', link:'https://meet.google.com/abc-defg-hij', category:'undangan'}, attachments:[]}),
+  n => ({from:'mitra.csr@contoh-mitra.co.id', fromName:'PT Contoh Mitra — CSR', subject:'Permohonan Audiensi Program Beasiswa CSR', source:'teks', confidence:'tinggi',
+    body:`Dengan hormat,\nKami bermaksud melakukan audiensi dengan Bapak Wakil Rektor Bidang Kemahasiswaan terkait program beasiswa CSR tahun 2027.\n\nUsulan waktu: ${fmtD(n(7))}, jam 10.00 - 11.00 WIB\nTempat: Ruang Wakil Rektor, Kampus Kebon Jeruk\n\nSalam hormat,\nManajer CSR`,
+    detected:{title:'Audiensi Program Beasiswa CSR', date:n(7), start:'10:00', end:'11:00', location:'Ruang Wakil Rektor, Kampus Kebon Jeruk', link:'', category:'audiensi'}, attachments:[]})
+];
+async function simulateInbox(){
+  const T = new Date(); T.setHours(0,0,0,0); const n = k => iso(addDays(T,k));
+  const used = new Set(S().inbox.map(m => m.subject));
+  const pick = INB_SIM.map(f => f(n)).find(x => !used.has(x.subject)) || INB_SIM[0](n);
+  const id = uid('inb');
+  await Api.save('inbox', {...pick, id, messageId:id, threadId:'', receivedAt:nowISO(), createdAt:nowISO(), status:'baru'});
+  st.inbTab = 'baru'; render(); toast('Email undangan baru masuk (simulasi).');
+}
+function inbChips(m){
+  const x = m.detected || {};
+  return `<div class="chips">
+    <span>${ic('cal')}${x.date ? fmtD(x.date) : '<b style="color:var(--orange)">Tanggal belum terbaca</b>'}</span>
+    <span>${ic('clock')}${x.start ? `${x.start}${x.end?'–'+x.end:''} WIB` : '<b style="color:var(--orange)">Jam belum terbaca</b>'}</span>
+    ${x.location?`<span>${ic('pin')}${esc(x.location)}</span>`:''}
+    ${x.link?`<span>${ic('video')}Tautan daring</span>`:''}
+    ${(m.attachments||[]).length?`<span>${ic('file')}${m.attachments.length} lampiran</span>`:''}</div>`;
+}
+function inbConflict(m){
+  const x = m.detected || {};
+  if (!x.date || !x.start) return [];
+  return conflictsOf({date:x.date, start:x.start, end:x.end || x.start});
+}
+VIEWS.inbox = () => {
+  const tabs = [['baru','Perlu Validasi'], ['diterima','Masuk Agenda'], ['diabaikan','Diabaikan'], ['semua','Semua']];
+  const cur = st.inbTab || 'baru';
+  const list = S().inbox.filter(m => cur==='semua' || m.status===cur).sort((a,b) => b.receivedAt.localeCompare(a.receivedAt));
+  const info = SERVER
+    ? `<div class="alert info">${ic('mail')}<div>Email undangan yang masuk ke <b>${INB_EMAIL}</b> dipindai otomatis setiap 15 menit. Tanggal, jam, tempat, dan tautan rapat dibaca otomatis — <b>periksa kembali</b> sebelum memvalidasi. Undangan baru masuk agenda setelah divalidasi oleh admin atau Wakil Rektor.</div></div>`
+    : `<div class="alert info">${ic('mail')}<div><b>Mode Demo.</b> Setelah dipasang di Google (lihat PANDUAN, bagian <i>Undangan dari Email</i>), email undangan yang masuk ke <b>${INB_EMAIL}</b> akan muncul di sini otomatis setiap 15 menit. Coba tombol <b>Simulasikan email masuk</b> untuk melihat alurnya.</div></div>`;
+  return `${info}
+  <div class="tabs">${tabs.map(([k,l]) => `<button class="${cur===k?'on':''}" onclick="st.inbTab='${k}';render()">${l} <span class="n">${k==='semua'?S().inbox.length:S().inbox.filter(m=>m.status===k).length}</span></button>`).join('')}</div>
+  <div class="toolbar"><div class="grow"></div>${SERVER ? '' : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
+  <div class="card">${list.length ? list.map(m => inbCard(m)).join('') : emptyBox('mail', cur==='baru' ? 'Tidak ada undangan yang perlu divalidasi' : 'Belum ada data', cur==='baru' ? 'Undangan baru dari email akan muncul di sini.' : 'Belum ada undangan pada kategori ini.')}</div>`;
+};
+function inbCard(m){
+  const x = m.detected || {};
+  const conf = m.status==='baru' ? inbConflict(m) : [];
+  const ag = m.agendaId ? S().agenda.find(a => a.id === m.agendaId) : null;
+  const incomplete = !x.date || !x.start;
+  return `<div class="inb-card">
+    <div class="row wrap" style="gap:8px">${avatar(m.fromName||m.from,'sm')}<div class="grow" style="min-width:0"><div class="t1" style="font-weight:700">${esc(m.fromName||m.from)}</div><div class="xs muted">${esc(m.from)} · diterima ${fmtDT(m.receivedAt)}</div></div>
+      ${badge(m.status, INB_STAT)}${m.status==='baru' ? (incomplete ? '<span class="badge tone-amber">Perlu dicek</span>' : `<span class="badge tone-blue">${m.source==='ics'?'Undangan kalender':'Terbaca otomatis'}</span>`) : ''}</div>
+    <div style="margin-top:10px;font-weight:700;font-size:15px">${esc(x.title || m.subject)}</div>
+    <div class="xs muted">Subjek: ${esc(m.subject)}</div>
+    ${inbChips(m)}
+    ${conf.length ? `<div class="alert warn" style="margin:0 0 10px">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>`${esc(a.title)} (${a.start}–${a.end})`).join('; ')}</div></div>` : ''}
+    ${m.status==='diabaikan' && m.note ? `<div class="small muted" style="margin-bottom:8px">Catatan: ${esc(m.note)} — ${esc(m.decidedBy||'')}</div>` : ''}
+    <div class="row wrap" style="gap:8px">
+      <button class="btn btn-sm btn-ghost" onclick="inboxDetail('${m.id}')">${ic('eye')}Lihat email</button>
+      ${m.status==='baru' ? `<button class="btn btn-sm btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><button class="btn btn-sm btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>` : ''}
+      ${m.status==='diabaikan' ? `<button class="btn btn-sm btn-ghost" onclick="inboxRestore('${m.id}')">${ic('undo')}Kembalikan</button>` : ''}
+      ${ag ? `<button class="btn btn-sm btn-ghost" onclick="agendaDetail('${ag.id}')">${ic('cal')}Buka agenda</button><span class="xs muted">divalidasi ${esc(m.decidedBy||'')}</span>` : ''}
+    </div></div>`;
+}
+function inboxDetail(id){
+  const m = S().inbox.find(x => x.id === id); if (!m) return;
+  const x = m.detected || {};
+  const gm = SERVER && m.threadId ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.threadId)}` : '';
+  modal({drawer:true, title:esc(m.subject), sub:`${esc(m.fromName||m.from)} · ${fmtDT(m.receivedAt)}`, body:`
+    <div class="row wrap" style="margin-bottom:14px">${badge(m.status, INB_STAT)}<span class="badge tone-gray">Sumber: ${m.source==='ics'?'undangan kalender (.ics)':'isi email'}</span></div>
+    <div class="sec"><h4>Data yang terbaca otomatis</h4><dl class="dl">
+      <dt>Kegiatan</dt><dd>${esc(x.title||'-')}</dd>
+      <dt>Tanggal</dt><dd>${x.date?fmtD(x.date):'<span style="color:var(--orange)">Belum terbaca — isi manual saat validasi</span>'}</dd>
+      <dt>Jam</dt><dd>${x.start?`${x.start}${x.end?'–'+x.end:''} WIB`:'<span style="color:var(--orange)">Belum terbaca</span>'}</dd>
+      <dt>Tempat</dt><dd>${esc(x.location||'-')}</dd>
+      ${x.link?`<dt>Tautan</dt><dd><a href="${esc(x.link)}" target="_blank" rel="noopener">${esc(x.link)}</a></dd>`:''}
+      <dt>Pengirim</dt><dd>${esc(m.fromName||'')} &lt;${esc(m.from)}&gt;</dd>
+    </dl></div>
+    <div class="sec"><h4>Isi email</h4><div class="mailbody">${esc(m.body||'(kosong)')}</div></div>
+    ${(m.attachments||[]).length ? `<div class="sec"><h4>Lampiran</h4>${filesList(m.attachments)}</div>` : ''}
+    ${gm ? `<div class="sec"><a class="btn btn-ghost btn-sm" href="${gm}" target="_blank" rel="noopener">${ic('ext')}Buka di Gmail</a></div>` : ''}`,
+    foot: m.status==='baru' ? `<button class="btn btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>`
+      : `<span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
+}
+function inboxAccept(id){
+  const m = S().inbox.find(x => x.id === id); if (!m) return;
+  const x = m.detected || {};
+  const start = x.start || '09:00';
+  const end = x.end && toMin(x.end) > toMin(start) ? x.end : `${pad(Math.min(23, Math.floor(toMin(start)/60)+1))}:${start.slice(3)}`;
+  closeModal();
+  agendaForm(null, {inboxId:m.id, inviterEmail:m.from, title:x.title || m.subject, category: CATS[x.category] ? x.category : 'undangan', date:x.date || todayS(), start, end,
+    location:x.location || '', link:x.link || '', mode: x.link ? (x.location && !/daring/i.test(x.location) ? 'Hybrid' : 'Daring') : 'Luring',
+    attendees:m.fromName || m.from, publicLabel: ({rapim:'Rapat Pimpinan', rapat:'Rapat Koordinasi', audiensi:'Menerima Tamu'})[x.category] || '',
+    description:`Undangan dari ${m.fromName||''} <${m.from}>\nSubjek: ${m.subject}\n\n${(m.body||'').slice(0,800)}`});
+}
+function inboxIgnore(id){
+  const m = S().inbox.find(x => x.id === id); if (!m) return;
+  modal({title:'Abaikan undangan?', sub:esc(m.subject), body:`<form id="fIgn" onsubmit="event.preventDefault();doInboxIgnore('${m.id}')"><div class="field"><label>Catatan (opsional)</label><input class="input" name="note" placeholder="mis. Bukan undangan, sudah diwakilkan, bentrok jadwal…"></div></form><div class="small muted">Undangan tetap tersimpan di tab <b>Diabaikan</b> dan dapat dikembalikan.</div>`,
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bIgn" onclick="doInboxIgnore('${m.id}')">${ic('x')}Abaikan</button>`});
+}
+async function doInboxIgnore(id){
+  const m = S().inbox.find(x => x.id === id); const f = formData('fIgn');
+  await busy('#bIgn', async () => { await Api.save('inbox', {...m, status:'diabaikan', note:f.note, decidedBy:me().name, decidedAt:nowISO()}); closeModal(); render(); toast('Undangan diabaikan.'); });
+}
+async function inboxRestore(id){
+  const m = S().inbox.find(x => x.id === id);
+  await Api.save('inbox', {...m, status:'baru', note:'', decidedBy:'', decidedAt:''}); render(); toast('Undangan dikembalikan ke daftar validasi.');
+}
 
 /* ---- Pengajuan (staf) ---- */
 VIEWS.requests = () => {

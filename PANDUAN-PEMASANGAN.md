@@ -1,6 +1,6 @@
 # Sistem Agenda & Layanan Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul
 
-Dashboard untuk mengelola jadwal Wakil Rektor (WR) Bidang Kemahasiswaan: agenda, rapat, bimbingan, audiensi, undangan kegiatan, permohonan tanda tangan berkas, dan dokumentasi kegiatan. Setelah pengajuan disetujui, pemohon otomatis menerima **email konfirmasi** dan **undangan Google Calendar**.
+Dashboard untuk mengelola jadwal Wakil Rektor (WR) Bidang Kemahasiswaan: agenda, rapat, bimbingan, audiensi, undangan kegiatan, permohonan tanda tangan berkas, dan dokumentasi kegiatan. Setelah pengajuan disetujui, pemohon otomatis menerima **email konfirmasi** dan **undangan Google Calendar**. Email undangan yang masuk ke **mury@esaunggul.ac.id** juga otomatis tampil di dashboard dan tinggal divalidasi menjadi agenda.
 
 ## Isi folder
 
@@ -8,6 +8,7 @@ Dashboard untuk mengelola jadwal Wakil Rektor (WR) Bidang Kemahasiswaan: agenda,
 |---|---|
 | `index.html` | Seluruh aplikasi (tampilan + logika) dalam satu file. Logo Esa Unggul sudah tertanam. |
 | `apps-script/Code.gs` | Backend Google Apps Script: database Google Sheets, Gmail, Google Calendar, Drive. |
+| `apps-script/PemindaiEmail.gs` | Pemindai Gmail WR: email undangan → menu *Undangan Email* di dashboard. Dipasang di akun mury@esaunggul.ac.id. |
 | `apps-script/appsscript.json` | Pengaturan proyek Apps Script (zona waktu Asia/Jakarta, izin akses). |
 
 ## Dua mode penggunaan
@@ -49,6 +50,7 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
    - `WAREK_NAMA` / `WAREK_SAPAAN`: nama dan sapaan WR di beranda (bawaan: *Dr. Mury Kuswari* / *Pak Dr. Mury Kuswari*).
    - `SANDI_AWAL`: kata sandi awal akun admin & WR (wajib diganti setelah masuk pertama kali).
    - `CALENDAR_ID` (opsional): ID kalender bersama bila tidak ingin memakai kalender utama.
+   - `EMAIL_UNDANGAN`: kotak email yang dipindai untuk undangan (bawaan: `mury@esaunggul.ac.id`). Akun ini otomatis diberi akses edit ke database saat `setup`.
 6. Pilih fungsi **`setup`** di toolbar, lalu klik **Run**. Izinkan akses (Sheets, Drive, Gmail, Calendar). Lihat *Execution log*: tautan database dan akun yang dibuat akan tampil di sana.
 7. **Deploy → New deployment → Select type: Web app**
    - *Execute as*: **Me**
@@ -58,7 +60,31 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
 9. Masuk sebagai admin (email akun pemasang + `SANDI_AWAL`), lalu segera **ganti kata sandi** di *Profil Saya*. Lakukan hal yang sama untuk akun WR.
 10. Di *Profil Saya*, admin mengisi **nama lengkap** dan **nama sapaan** (mis. *Bu Sari*). Setiap kali masuk, sistem menyapa sesuai nama tersebut.
 
+11. (Opsional, disarankan) Pasang **pemindai email undangan**. Lihat bagian berikutnya.
+
 > **Memperbarui aplikasi:** setelah mengubah kode, pilih **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. URL tetap sama.
+
+### Undangan dari Email (pemindai Gmail)
+
+Fitur ini membaca email masuk di **mury@esaunggul.ac.id** setiap 15 menit. Email berupa surat undangan, permohonan narasumber/sambutan, audiensi, rapat, atau undangan kalender (Google Calendar/Outlook) akan muncul di menu **Undangan Email** dengan status *Perlu validasi*. Tanggal, jam, tempat, dan tautan Zoom/Meet dibaca otomatis. Agenda baru dibuat setelah **admin atau Wakil Rektor menekan "Validasi & Jadwalkan"**.
+
+Pemindai harus berjalan **di akun mury@esaunggul.ac.id**, karena Google hanya mengizinkan skrip membaca Gmail milik akun yang menjalankannya.
+
+1. Pastikan langkah 6 (`setup`) sudah dijalankan. Salin nilai **DB_ID** dari *Execution log*.
+2. Pastikan spreadsheet database sudah dibagikan ke mury@esaunggul.ac.id sebagai **Editor**. `setup` melakukannya otomatis. Jika log menyebut gagal, bagikan secara manual dari Google Sheets.
+3. **Keluar, lalu masuk ke Google dengan akun mury@esaunggul.ac.id.** Buka **https://script.google.com** → **Proyek baru**, beri nama *Pemindai Undangan WR*.
+4. Hapus isi bawaan, lalu tempel seluruh isi `apps-script/PemindaiEmail.gs`.
+5. Di bagian **KONFIGURASI PEMINDAI**:
+   - Isi `DB_ID` dengan nilai dari langkah 1.
+   - Isi `AKUN_DASHBOARD` dengan email akun pemasang dashboard, mis. `['admin.rektorat@esaunggul.ac.id']`. Dengan begitu, email konfirmasi dari dashboard sendiri tidak ikut terbaca sebagai undangan.
+6. Pilih fungsi **`ujiPemindaiEmail`** → **Run** → izinkan akses (Gmail, Sheets, Drive). *Execution log* menampilkan undangan yang terbaca dari 3 hari terakhir **tanpa menyimpan apa pun**. Gunakan ini untuk memeriksa hasil baca.
+7. Pilih fungsi **`pasangPemindaiEmail`** → **Run**. Pemindai kini berjalan otomatis setiap 15 menit.
+
+Catatan:
+- Email **tidak diubah, dihapus, atau dibalas**. Percakapan yang sudah dipindai hanya diberi label Gmail **"Dashboard WR"**.
+- Lampiran (PDF surat undangan/TOR, maks. 3 berkas × 10 MB) disalin ke folder Drive *Lampiran Undangan — Dashboard WR* milik akun WR, dan dibagikan terbatas ke domain esaunggul.ac.id.
+- Kata kunci dan pengirim yang diabaikan dapat diubah di `KATA_KUNCI` dan `ABAIKAN_PENGIRIM`. Untuk menghentikan pemindaian, jalankan `hapusPemindaiEmail`.
+- Saat memvalidasi, admin dapat mencentang **"Kirim email konfirmasi kehadiran ke pengundang"**. Opsi ini tidak tercentang secara bawaan.
 
 ---
 
@@ -86,13 +112,19 @@ Wakil Rektor         ▼
 Admin                ▼
   8. Tandai agenda selesai → input dokumentasi (foto, ringkasan, hasil & tindak lanjut)
      → cetak laporan dokumentasi
+
+Email undangan ke mury@esaunggul.ac.id
+  a. Pemindai (tiap 15 menit) membaca judul, tanggal, jam, tempat, tautan rapat
+  b. Masuk menu "Undangan Email" → status "Perlu validasi" (+ peringatan bila bentrok)
+  c. Admin / WR: Validasi & Jadwalkan (periksa & lengkapi data) → masuk agenda
+     atau Abaikan (bisa dikembalikan)
 ```
 
 ## Fitur per peran
 
-**Wakil Rektor**: beranda harian (agenda hari ini dengan progres persiapan, 7 hari ke depan), panel *Perlu Keputusan Anda*, berkas menunggu tanda tangan, kalender bulanan berwarna per kategori, dokumentasi kegiatan.
+**Wakil Rektor**: beranda harian (agenda hari ini dengan progres persiapan, 7 hari ke depan), panel *Perlu Keputusan Anda*, *Undangan dari Email* untuk divalidasi, berkas menunggu tanda tangan, kalender bulanan berwarna per kategori, dokumentasi kegiatan.
 
-**Admin Rektorat**: semua fitur WR ditambah verifikasi pengajuan, pembuatan agenda internal, pembukaan slot ketersediaan massal (rentang tanggal, hari, durasi, jeda; slot yang bentrok dilewati otomatis), manajemen berkas TTD, input dokumentasi, manajemen pengguna, riwayat email, pengaturan, dan ekspor CSV agenda.
+**Admin Rektorat**: semua fitur WR ditambah verifikasi pengajuan, validasi undangan dari email, pembuatan agenda internal, pembukaan slot ketersediaan massal (rentang tanggal, hari, durasi, jeda; slot yang bentrok dilewati otomatis), manajemen berkas TTD, input dokumentasi, manajemen pengguna, riwayat email, pengaturan, dan ekspor CSV agenda.
 
 **Dosen / Mahasiswa / Pihak Luar**: biodata, jadwal tersedia, formulir pengajuan 4 langkah, pelacakan status (Diajukan → Verifikasi → Keputusan → Terjadwal), notifikasi, perbaikan & pengiriman ulang jika diminta revisi, tombol tambah ke Google Calendar.
 
@@ -105,12 +137,15 @@ Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** s
 - Kata sandi disimpan dalam bentuk hash SHA-256, bukan teks asli.
 - Server memeriksa hak akses setiap permintaan. Pemohon hanya dapat melihat pengajuan dan notifikasinya sendiri, tidak dapat melihat agenda WR, tidak dapat menyetujui pengajuan, tidak dapat mengubah perannya, dan hanya dapat mengirim email tanda terima ke alamatnya sendiri.
 - Berkas di Google Drive dibagikan terbatas ke domain esaunggul.ac.id.
-- Database (Google Sheets) dan folder Drive hanya dapat diakses pemilik akun pemasang. Jangan bagikan spreadsheet tersebut.
+- Database (Google Sheets) dan folder Drive hanya dapat diakses pemilik akun pemasang dan akun pemindai email (mury@esaunggul.ac.id). Jangan bagikan spreadsheet tersebut ke pihak lain.
+- Undangan dari email hanya terlihat oleh admin dan Wakil Rektor, tidak pernah oleh pemohon.
 - Lupa kata sandi admin: ubah email & sandi di fungsi `resetSandiManual()` pada Code.gs, lalu jalankan dari editor.
 
 ## Batasan yang perlu diketahui
 
 - Kuota email Google Workspace ±1.500 penerima/hari (lebih dari cukup untuk kebutuhan ini).
 - Satu entri data maksimal ±49.000 karakter. Foto & berkas disimpan di Drive, sehingga batas ini aman.
+- Pembacaan otomatis undangan bersifat bantuan. Surat dengan format tidak lazim (mis. tanggal hanya ada di lampiran PDF/gambar) bisa terbaca tanpa tanggal/jam dan diberi tanda *Perlu dicek*. Selalu periksa sebelum menyimpan.
+- Pemindai hanya melihat email 3 hari terakhir di Kotak Masuk. Email yang sudah diarsipkan sebelum terpindai tidak ikut terbaca.
 - Tautan Google Meet tidak dibuat otomatis. Admin menempelkan tautan rapat saat menyetujui pengajuan daring.
 - Pihak luar yang tidak memakai akun Google tetap menerima undangan kalender sebagai lampiran email (.ics) yang bisa ditambahkan ke Outlook/iPhone.
