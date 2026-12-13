@@ -296,6 +296,19 @@ textarea.input{min-height:90px;resize:vertical}
 .slot-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:14px}.slot-legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
 .slot small{font-weight:600;color:var(--muted);margin-left:auto;font-size:11px}
 
+.photos .ph-tag{position:absolute;left:6px;bottom:6px;background:rgba(239,89,47,.92);color:#fff;font-size:10.5px;font-weight:800;border-radius:6px;padding:2px 7px}
+.photos.pick .ph{outline:2px solid transparent;outline-offset:-2px}.photos.pick .ph.on{outline-color:var(--orange,#EF592F)}
+.photos .star,.news-ph .star{position:absolute;top:6px;left:6px;width:26px;height:26px;border-radius:7px;border:0;background:rgba(0,0,0,.5);color:#fff;font-size:15px;line-height:1;cursor:pointer}
+.photos .star.on,.news-ph .star.on{background:#F5B700;color:#3B2A00}
+.photos .pk,.news-ph .pk{position:absolute;left:6px;bottom:6px;display:flex;gap:5px;align-items:center;background:rgba(255,255,255,.94);border-radius:7px;padding:3px 8px;font-size:11.5px;font-weight:700;cursor:pointer}
+.pub-toggle{margin-top:6px;padding:12px 14px;border:1.5px solid #F7C4B3;background:#FFF6F2;border-radius:12px;align-items:flex-start}
+.pub-box{border:1.5px solid #F7C4B3;border-top:0;border-radius:0 0 12px 12px;padding:14px 14px 4px;margin-top:-8px;background:#FFFBF9}
+.pub-card{border:1.5px solid #F7C4B3;background:#FFF6F2;border-radius:12px;padding:12px 14px;margin-bottom:16px}
+.news-ph{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.news-ph .ph{position:relative;aspect-ratio:4/3;border-radius:10px;overflow:hidden;background:var(--gray-50);outline:2px solid transparent;outline-offset:-2px}
+.news-ph .nph.on .ph{outline-color:#EF592F}.news-ph img{width:100%;height:100%;object-fit:cover;display:block}.news-ph .nph:not(.on) img{opacity:.55}
+.news-ph .input-sm{margin-top:6px;padding:6px 8px;font-size:12.5px}
+.news-prev{border:1px solid var(--line);border-radius:12px;padding:22px;background:#fff}
 /* documentation gallery */
 .gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:18px}
 .doc-card{overflow:hidden;cursor:pointer;transition:transform .15s,box-shadow .15s}
@@ -587,6 +600,7 @@ const Api = {
         if (raw && w && !w.signName){ w.signName = WR_SIGN_DEFAULT; DB.data.signatures.forEach(x => { if (x.signerName === 'Dr. Mury Kuswari'){ x.signerName = WR_SIGN_DEFAULT; x.actorName = x.actorName || WR_SIGN_DEFAULT; x.actorRole = x.actorRole || 'warek'; x.seal = ''; } }); persistLocal(); }
         if (raw && !DB.data.inbox.some(m => m.kind === 'ttd') && !DB.data.settings._ttdSeeded){ DB.data.inbox.push(inboxTtdSample()); DB.data.settings._ttdSeeded = true; persistLocal(); } }
       COLS.forEach(c => DB.data[c] = DB.data[c] || []);
+      if (!DB.data.settings._pubSeeded){ seedPub(DB.data.documentation.find(x => /MoU|kesepahaman/i.test(x.summary+x.title)) || DB.data.documentation[0]); DB.data.settings._pubSeeded = true; persistLocal(); }
       const wr = DB.data.users.find(u => u.id === 'usr_warek');
       if (raw && wr && wr.name === 'Wakil Rektor Bidang Kemahasiswaan') { wr.name = 'Dr. Mury Kuswari'; wr.greet = 'Pak Dr. Mury Kuswari'; if (DB.data.settings) DB.data.settings.warekName = 'Dr. Mury Kuswari'; persistLocal(); }
       if (!raw) persistLocal();
@@ -2241,57 +2255,275 @@ function replyFor(id){
   replyComposer(id, 'umum');
 }
 /* ---- Dokumentasi ---- */
+const NEWS_STAT = {draf:{label:'Draf berita', tone:'gray'}, review:{label:'Menunggu persetujuan', tone:'amber'}, disetujui:{label:'Disetujui', tone:'blue'}, terbit:{label:'Terbit di website', tone:'green'}};
+const PUB_TONES = ['Inspiratif & membanggakan', 'Formal institusional', 'Populer & ringan', 'Informatif ringkas'];
+const PUB_AUD = ['Masyarakat umum & calon mahasiswa', 'Mahasiswa & orang tua', 'Mitra, industri & alumni', 'Sivitas akademika UEU'];
+const normPh = p => typeof p === 'string' ? {url:p} : {...p};
+const pubPhotos = d => (d.photos||[]).map(normPh).filter(p => p.pub);
+const coverOf = d => { const ps = pubPhotos(d); return ps.find(p => p.cover) || ps[0] || null; };
+const newsBadge = d => d.pub && d.pub.enabled ? `<span class="badge tone-${(NEWS_STAT[(d.news||{}).status]||{tone:'gray'}).tone}">${ic('mega')}${d.news ? NEWS_STAT[d.news.status||'draf'].label : 'Untuk publikasi'}</span>` : '';
 VIEWS.documentation = () => {
-  const q = st.dcmQ.toLowerCase();
-  const list = S().documentation.filter(d => (!st.dcmCat || d.category===st.dcmCat) && (!q || (d.title+d.summary+d.location).toLowerCase().includes(q))).sort((a,b)=>b.date.localeCompare(a.date));
+  const q = st.dcmQ.toLowerCase(); const pf = st.dcmPub||'';
+  const list = S().documentation.filter(d => (!st.dcmCat || d.category===st.dcmCat) && (!q || (d.title+d.summary+d.location).toLowerCase().includes(q))
+    && (!pf || (pf==='pub' ? d.pub && d.pub.enabled : pf==='terbit' ? d.news && d.news.status==='terbit' : d.pub && d.pub.enabled && (!d.news || d.news.status!=='terbit')))).sort((a,b)=>b.date.localeCompare(a.date));
+  const furl = settings().dcmFolderUrl;
   return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari dokumentasi…" value="${esc(st.dcmQ)}" oninput="st.dcmQ=this.value;rerenderKeepFocus(this)" aria-label="Cari dokumentasi"></div>
     <select class="input" style="width:auto" onchange="st.dcmCat=this.value;render()" aria-label="Kategori dokumentasi"><option value="">Semua kategori</option>${Object.entries(CATS).map(([k,c])=>`<option value="${k}" ${st.dcmCat===k?'selected':''}>${c.label}</option>`).join('')}</select>
-    <div class="grow"></div>${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="printReport()">${ic('printer')}Cetak Laporan</button>`}${isAdmin()?`<button class="btn btn-primary" onclick="dcmForm()">${ic('plus')}Input Dokumentasi</button>`:''}</div>
-  ${list.length ? `<div class="gal">${list.map(d => { const c = CATS[d.category]||CATS.lainnya; const ph = (d.photos||[])[0];
+    <select class="input" style="width:auto" onchange="st.dcmPub=this.value;render()" aria-label="Status publikasi"><option value="">Semua publikasi</option><option value="pub" ${pf==='pub'?'selected':''}>Untuk website</option><option value="proses" ${pf==='proses'?'selected':''}>Belum terbit</option><option value="terbit" ${pf==='terbit'?'selected':''}>Sudah terbit</option></select>
+    <div class="grow"></div>${furl?`<a class="btn btn-ghost" href="${esc(furl)}" target="_blank" rel="noopener">${ic('ext')}Folder Drive</a>`:''}${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="printReport()">${ic('printer')}Cetak Laporan</button>`}${isAdmin()||isWarek()?`<button class="btn btn-primary" onclick="dcmForm()">${ic('plus')}Input Dokumentasi</button>`:''}</div>
+  ${list.length ? `<div class="gal">${list.map(d => { const c = CATS[d.category]||CATS.lainnya; const ph = coverOf(d) || (d.photos||[])[0];
     return `<div class="card doc-card" onclick="dcmDetail('${d.id}')"><div class="cover ${ph?'':'ph'}" style="${ph?`background-image:url('${esc(photoSrc(ph))}')`:`background:linear-gradient(135deg,${c.color},${c.color}cc)`}">${ph?'':ic('camera')}<span class="cnt">${ic('img')}${(d.photos||[]).length}</span></div>
-      <div class="card-b"><div class="row" style="margin-bottom:6px">${catChip(d.category)}<span class="xs muted right">${fmtD(d.date,{short:true,noDay:true})}</span></div><div class="b" style="line-height:1.35">${esc(d.title)}</div><div class="small muted" style="margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(d.summary)}</div></div></div>`; }).join('')}</div>`
-  : `<div class="card">${emptyBox('camera','Belum ada dokumentasi','Dokumentasikan setiap kegiatan Wakil Rektor sebagai arsip dan bahan laporan.', isAdmin()?`<button class="btn btn-primary" onclick="dcmForm()">${ic('plus')}Input Dokumentasi</button>`:'')}</div>`}`;
+      <div class="card-b"><div class="row wrap" style="margin-bottom:6px;gap:6px">${catChip(d.category)}${newsBadge(d)}<span class="xs muted right">${fmtD(d.date,{short:true,noDay:true})}</span></div><div class="b" style="line-height:1.35">${esc(d.news&&d.news.status==='terbit'?d.news.judul:d.title)}</div><div class="small muted" style="margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">${esc(d.summary)}</div></div></div>`; }).join('')}</div>`
+  : `<div class="card">${emptyBox('camera','Belum ada dokumentasi','Dokumentasikan setiap kegiatan Wakil Rektor sebagai arsip, bahan laporan, dan berita website.', isAdmin()||isWarek()?`<button class="btn btn-primary" onclick="dcmForm()">${ic('plus')}Input Dokumentasi</button>`:'')}</div>`}`;
 };
 const photoSrc = p => typeof p === 'string' ? p : (p.thumb || p.url);
+const photoFull = p => typeof p === 'string' ? p : (p.id ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(p.id)}&sz=w1600` : p.url);
 function dcmDetail(id){
   const d = S().documentation.find(x=>x.id===id); if (!d) return;
-  modal({size:'lg', title:esc(d.title), sub:`${fmtD(d.date)} · ${esc(d.location||'')}`, body:`<div class="row wrap" style="margin-bottom:16px">${catChip(d.category)}</div>
-    ${(d.photos||[]).length ? `<div class="photos" style="margin-bottom:18px">${d.photos.map(p => `<a class="ph" href="${esc(typeof p==='string'?p:p.url)}" target="_blank" rel="noopener"><img src="${esc(photoSrc(p))}" alt="Foto kegiatan" loading="lazy"></a>`).join('')}</div>` : ''}
-    <div class="sec"><h4>Ringkasan kegiatan</h4><div>${esc(d.summary).replace(/\n/g,'<br>')}</div></div>
-    ${d.outcomes?`<div class="sec"><h4>Hasil, keputusan & tindak lanjut</h4><div>${esc(d.outcomes).replace(/\n/g,'<br>')}</div></div>`:''}
-    <div class="sec"><h4>Peserta / pihak hadir</h4><div>${esc(d.participants||'-')}</div></div>
-    ${d.links?`<div class="sec"><h4>Tautan terkait</h4>${d.links.split('\n').filter(Boolean).map(l=>`<div><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></div>`).join('')}</div>`:''}`,
-    foot:`${isAdmin()?`<button class="btn btn-danger" onclick="delDcm('${d.id}')">${ic('trash')}Hapus</button>`:''}<span style="flex:1"></span>${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="window.print()">${ic('printer')}Cetak</button>`}${isAdmin()?`<button class="btn btn-primary" onclick="dcmForm('${d.id}')">${ic('edit')}Ubah</button>`:''}`});
+  const staff = isAdmin()||isWarek(); const p = d.pub||{}; const n = d.news;
+  modal({size:'lg', title:esc(d.title), sub:`${fmtD(d.date)}${p.time?' · '+esc(p.time):''} · ${esc(d.location||'')}`, body:`<div class="row wrap" style="margin-bottom:16px;gap:6px">${catChip(d.category)}${newsBadge(d)}</div>
+    ${(d.photos||[]).length ? `<div class="photos" style="margin-bottom:18px">${d.photos.map(normPh).map(x => `<a class="ph" href="${esc(x.url)}" target="_blank" rel="noopener"><img src="${esc(photoSrc(x))}" alt="${esc(x.caption||'Foto kegiatan')}" loading="lazy">${x.pub?`<span class="ph-tag">${x.cover?'★ Sampul':'Berita'}</span>`:''}</a>`).join('')}</div>` : ''}
+    ${p.enabled && staff ? `<div class="pub-card"><div class="row wrap" style="gap:10px"><div class="grow"><div class="b">${ic('mega')} Publikasi website (branding)</div><div class="small muted">${n ? `${esc(n.judul)}<br>${n.engine==='ai'?'Ditulis AI pakar branding':'Draf otomatis (template)'} · ${pubPhotos(d).length} foto terpilih` : 'Berita belum dibuat. AI akan menyusun berita dari data kegiatan & foto terpilih.'}</div></div>
+      ${n ? `<button class="btn btn-ghost btn-sm" onclick="newsPreview('${d.id}')">${ic('eye')}Pratinjau</button><button class="btn btn-primary btn-sm" onclick="newsEditor('${d.id}')">${ic('edit')}Buka Berita</button>` : `<button class="btn btn-primary btn-sm" onclick="newsGenerate('${d.id}')">${ic('mega')}Buat Berita dengan AI</button>`}</div>
+      ${n && n.status==='terbit' && n.url ? `<div class="small" style="margin-top:8px">Tautan: <a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.url)}</a></div>`:''}</div>` : ''}
+    <div class="sec"><h4>Deskripsi kegiatan</h4><div>${esc(d.summary).replace(/\n/g,'<br>')}</div></div>
+    ${d.outcomes?`<div class="sec"><h4>Hasil, capaian & tindak lanjut</h4><div>${esc(d.outcomes).replace(/\n/g,'<br>')}</div></div>`:''}
+    <div class="sec"><h4>Peserta / pihak hadir</h4><div>${esc(d.participants||'-')}${p.count?` · ${esc(p.count)} orang`:''}</div></div>
+    ${p.speakers?`<div class="sec"><h4>Narasumber / tokoh</h4><div>${esc(p.speakers)}</div></div>`:''}
+    ${(d.files||[]).length?`<div class="sec"><h4>Berkas pendukung</h4>${d.files.map(f=>`<div>${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${ic('file')}${esc(f.name)}</a>`:`${ic('file')}${esc(f.name)}`}</div>`).join('')}</div>`:''}
+    ${d.links?`<div class="sec"><h4>Tautan terkait</h4>${d.links.split('\n').filter(Boolean).map(l=>/^https:\/\//.test(l)?`<div><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></div>`:`<div>${esc(l)}</div>`).join('')}</div>`:''}
+    ${d.driveFolderUrl && staff?`<div class="sec"><h4>Penyimpanan</h4><a href="${esc(d.driveFolderUrl)}" target="_blank" rel="noopener">${ic('ext')}Buka folder kegiatan di Google Drive</a></div>`:''}`,
+    foot:`${staff?`<button class="btn btn-danger" onclick="delDcm('${d.id}')">${ic('trash')}Hapus</button>`:''}<span style="flex:1"></span>${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="window.print()">${ic('printer')}Cetak</button>`}${staff?`<button class="btn btn-primary" onclick="dcmForm('${d.id}')">${ic('edit')}Ubah</button>`:''}`});
 }
-function delDcm(id){ const d = S().documentation.find(x=>x.id===id); confirmBox('Hapus dokumentasi?', `Dokumentasi <b>${esc(d.title)}</b> beserta fotonya akan dihapus dari sistem.`, 'Hapus', async()=>{ await Api.remove('documentation', id); closeModal(); render(); toast('Dokumentasi dihapus.'); }, true); }
+function delDcm(id){ const d = S().documentation.find(x=>x.id===id); confirmBox('Hapus dokumentasi?', `Dokumentasi <b>${esc(d.title)}</b> akan dihapus dari sistem. Foto di Google Drive tetap tersimpan sebagai arsip.`, 'Hapus', async()=>{ await Api.remove('documentation', id); closeModal(); render(); toast('Dokumentasi dihapus.'); }, true); }
 function dcmForm(id, agendaId){
   if (!isAdmin() && !isWarek()) return;
   const a = agendaId ? S().agenda.find(x=>x.id===agendaId) : null;
-  const d = id ? S().documentation.find(x=>x.id===id) : {agendaId:agendaId||'', title:a?a.title:'', date:a?a.date:todayS(), location:a?a.location:'', category:a?a.category:'rapat', summary:'', outcomes:'', participants:a?a.attendees:'', photos:[], links:''};
-  st.tmpPhotos = [...(d.photos||[])];
+  const d = id ? S().documentation.find(x=>x.id===id) : {agendaId:agendaId||'', title:a?a.title:'', date:a?a.date:todayS(), location:a?a.location:'', category:a?a.category:'rapat', summary:'', outcomes:'', participants:a?a.attendees:'', photos:[], files:[], links:'', pub:{time:a&&a.start?`${a.start}–${a.end} WIB`:''}};
+  const p = d.pub || {};
+  st.tmpPhotos = (d.photos||[]).map(normPh); st.tmpDcmFiles = [...(d.files||[])]; st.dcmFolder = {id:d.driveFolderId||'', url:d.driveFolderUrl||''};
   const opts = agSorted(S().agenda.filter(x => x.date <= todayS() && x.status!=='dibatalkan')).reverse().slice(0,60);
-  modal({size:'lg', title: id?'Ubah Dokumentasi':'Input Dokumentasi Kegiatan', sub:'Arsip kegiatan Wakil Rektor Bidang Kemahasiswaan', body:`<form id="fDcm" onsubmit="event.preventDefault()">
+  const sel = (name, list, v) => `<select class="input" name="${name}">${list.map(x=>`<option ${v===x?'selected':''}>${x}</option>`).join('')}</select>`;
+  modal({size:'lg', title: id?'Ubah Dokumentasi':'Input Dokumentasi Kegiatan', sub:`Foto & berkas tersimpan otomatis ke folder Google Drive dokumentasi${SERVER?'':' (mode demo: disimpan di peramban)'}`, body:`<form id="fDcm" onsubmit="event.preventDefault()">
     <div class="field"><label>Terkait agenda</label><select class="input" name="agendaId" onchange="dcmFill(this.value)"><option value="">— Kegiatan di luar agenda —</option>${opts.map(x=>`<option value="${x.id}" ${d.agendaId===x.id?'selected':''}>${fmtD(x.date,{short:true,noDay:true})} · ${esc(x.title)}</option>`).join('')}</select></div>
-    <div class="field"><label>Judul kegiatan <span class="req">*</span></label><input class="input" name="title" value="${esc(d.title)}"></div>
+    <div class="field"><label>Nama kegiatan <span class="req">*</span></label><input class="input" name="title" value="${esc(d.title)}"></div>
     <div class="f3"><div class="field"><label>Tanggal <span class="req">*</span></label><input class="input" type="date" name="date" value="${d.date}"></div><div class="field"><label>Kategori</label><select class="input" name="category">${Object.entries(CATS).map(([k,c])=>`<option value="${k}" ${d.category===k?'selected':''}>${c.label}</option>`).join('')}</select></div><div class="field"><label>Tempat</label><input class="input" name="location" value="${esc(d.location)}"></div></div>
-    <div class="field"><label>Ringkasan kegiatan <span class="req">*</span></label><textarea class="input" name="summary" placeholder="Apa yang dilakukan Wakil Rektor pada kegiatan ini?">${esc(d.summary)}</textarea></div>
-    <div class="field"><label>Hasil, keputusan & tindak lanjut</label><textarea class="input" name="outcomes" placeholder="1. …&#10;2. …">${esc(d.outcomes)}</textarea></div>
-    <div class="f2"><div class="field"><label>Peserta / pihak hadir</label><input class="input" name="participants" value="${esc(d.participants)}"></div><div class="field"><label>Tautan (berita, folder Drive, video)</label><input class="input" name="links" value="${esc(d.links)}" placeholder="https://…"></div></div>
-    <div class="field"><span class="lbl">Foto kegiatan</span><div class="dz" onclick="addPhotos()">${ic('camera')}<div class="small">Klik untuk menambah foto (otomatis dikompres)</div></div><div class="photos" id="phs" style="margin-top:10px">${photosHtml()}</div></div>
-  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bDcm" onclick="saveDcm('${id||''}')">${ic('check')}Simpan Dokumentasi</button>`});
+    <div class="field"><label>Deskripsi kegiatan <span class="req">*</span></label><textarea class="input" name="summary" placeholder="Apa yang dilakukan, siapa yang terlibat, mengapa penting?">${esc(d.summary)}</textarea></div>
+    <div class="field"><label>Hasil, capaian & tindak lanjut</label><textarea class="input" name="outcomes" placeholder="1. …&#10;2. …">${esc(d.outcomes)}</textarea></div>
+    <div class="f2"><div class="field"><label>Peserta / pihak hadir</label><input class="input" name="participants" value="${esc(d.participants)}"></div><div class="field"><label>Tautan (berita, video)</label><input class="input" name="links" value="${esc(d.links)}" placeholder="https://…"></div></div>
+    <div class="field"><div class="row wrap" style="gap:8px;margin-bottom:6px"><span class="lbl" style="margin:0">Foto kegiatan</span><span class="xs muted" id="phCount"></span><span class="grow"></span><button type="button" class="btn btn-ghost btn-sm" onclick="pickAllPh(true)">Pilih semua untuk berita</button><button type="button" class="btn btn-ghost btn-sm" onclick="pickAllPh(false)">Kosongkan</button></div>
+      <div class="dz" onclick="addPhotos()">${ic('camera')}<div class="small">Klik untuk menambah foto — boleh banyak sekaligus (otomatis dikompres & disimpan ke Drive)</div></div>
+      <div class="small muted" style="margin-top:8px">Centang <b>Berita</b> pada foto yang akan tampil di publikasi, lalu klik ★ untuk foto sampul.</div>
+      <div class="photos pick" id="phs" style="margin-top:10px">${photosHtml()}</div></div>
+    <div class="field"><span class="lbl">Berkas pendukung (daftar hadir, materi, rilis)</span><div class="row wrap" style="gap:8px"><button type="button" class="btn btn-ghost btn-sm" onclick="addDcmFiles()">${ic('upload')}Tambah berkas</button></div><div id="dcmFiles" style="margin-top:8px">${dcmFilesHtml()}</div></div>
+    <label class="check pub-toggle"><input type="checkbox" name="publish" ${p.enabled?'checked':''} onchange="$('#pubBox').style.display=this.checked?'':'none';$('#bDcmAi').style.display=this.checked?'':'none'"><span><b>Publikasikan di website (kebutuhan branding)</b><br><span class="small muted">Data di bawah akan diolah AI pakar branding menjadi berita siap terbit.</span></span></label>
+    <div id="pubBox" class="pub-box" style="${p.enabled?'':'display:none'}">
+      <div class="f3"><div class="field"><label>Waktu kegiatan</label><input class="input" name="p_time" value="${esc(p.time||'')}" placeholder="09.00–12.00 WIB"></div><div class="field"><label>Penyelenggara / unit</label><input class="input" name="p_organizer" value="${esc(p.organizer||'')}" placeholder="Biro Kemahasiswaan"></div><div class="field"><label>Jumlah peserta</label><input class="input" name="p_count" value="${esc(p.count||'')}" placeholder="±150"></div></div>
+      <div class="field"><label>Narasumber / tokoh yang hadir</label><input class="input" name="p_speakers" value="${esc(p.speakers||'')}" placeholder="Nama, jabatan, instansi"></div>
+      <div class="f2"><div class="field"><label>Kutipan (opsional)</label><textarea class="input" name="p_quote" rows="2" placeholder="Pernyataan yang benar-benar disampaikan">${esc(p.quote||'')}</textarea></div><div class="field"><label>Sumber kutipan</label><input class="input" name="p_quoteBy" value="${esc(p.quoteBy||'')}" placeholder="Dr. Mury Kuswari, S.Pd., M.Si, Wakil Rektor…"></div></div>
+      <div class="field"><label>Pesan kunci / keunggulan yang ingin ditonjolkan</label><textarea class="input" name="p_keyMessages" rows="2" placeholder="Mis. komitmen UEU pada kewirausahaan mahasiswa, prestasi, kolaborasi industri">${esc(p.keyMessages||'')}</textarea></div>
+      <div class="f2"><div class="field"><label>Sasaran pembaca</label>${sel('p_audience', PUB_AUD, p.audience)}</div><div class="field"><label>Nada tulisan</label>${sel('p_tone', PUB_TONES, p.tone)}</div></div>
+      <div class="f2"><div class="field"><label>Kata kunci SEO</label><input class="input" name="p_keywords" value="${esc(p.keywords||'')}" placeholder="kemahasiswaan, Universitas Esa Unggul, …"></div><div class="field"><label>Kontak humas (opsional)</label><input class="input" name="p_contact" value="${esc(p.contact||'')}" placeholder="Humas UEU"></div></div>
+    </div>
+  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><span style="flex:1"></span><button class="btn btn-ghost" id="bDcm" onclick="saveDcm('${id||''}')">${ic('check')}Simpan</button><button class="btn btn-primary" id="bDcmAi" style="${p.enabled?'':'display:none'}" onclick="saveDcm('${id||''}',true)">${ic('mega')}Simpan & Buat Berita AI</button>`});
+  phCount();
 }
-function dcmFill(aid){ const a = S().agenda.find(x=>x.id===aid); if (!a) return; const f = document.getElementById('fDcm'); f.title.value=a.title; f.date.value=a.date; f.location.value=a.location||''; f.category.value=a.category; if (!f.participants.value) f.participants.value=a.attendees||''; }
-function photosHtml(){ return (st.tmpPhotos||[]).map((p,i) => `<div class="ph"><img src="${esc(photoSrc(p))}" alt=""><button type="button" class="rm" aria-label="Hapus foto" onclick="st.tmpPhotos.splice(${i},1);$('#phs').innerHTML=photosHtml()">${ic('x')}</button></div>`).join(''); }
+function dcmFill(aid){ const a = S().agenda.find(x=>x.id===aid); if (!a) return; const f = document.getElementById('fDcm'); f.title.value=a.title; f.date.value=a.date; f.location.value=a.location||''; f.category.value=a.category; if (!f.participants.value) f.participants.value=a.attendees||''; if (!f.p_time.value && a.start) f.p_time.value = `${a.start}–${a.end} WIB`; }
+function photosHtml(){ return (st.tmpPhotos||[]).map((p,i) => `<div class="ph ${p.pub?'on':''}"><img src="${esc(photoSrc(p))}" alt="">
+  <button type="button" class="rm" aria-label="Hapus foto" onclick="st.tmpPhotos.splice(${i},1);rePh()">${ic('x')}</button>
+  <button type="button" class="star ${p.cover?'on':''}" aria-label="Jadikan sampul berita" title="Jadikan sampul" onclick="setCover(${i})">★</button>
+  <label class="pk"><input type="checkbox" ${p.pub?'checked':''} onchange="st.tmpPhotos[${i}].pub=this.checked;if(!this.checked)st.tmpPhotos[${i}].cover=false;rePh()">Berita</label></div>`).join(''); }
+function rePh(){ const el = $('#phs'); if (el) el.innerHTML = photosHtml(); phCount(); }
+function phCount(){ const el = $('#phCount'); if (el){ const n = (st.tmpPhotos||[]).length, k = (st.tmpPhotos||[]).filter(p=>p.pub).length; el.textContent = n ? `${n} foto · ${k} dipilih untuk berita` : ''; } }
+function setCover(i){ st.tmpPhotos.forEach((p,j) => p.cover = j===i ? !p.cover : false); if (st.tmpPhotos[i].cover) st.tmpPhotos[i].pub = true; rePh(); }
+function pickAllPh(on){ (st.tmpPhotos||[]).forEach(p => { p.pub = on; if (!on) p.cover = false; }); rePh(); }
+function dcmMeta(){ const f = document.getElementById('fDcm'); return {title: f ? f.title.value.trim() : '', date: f ? f.date.value : todayS(), folderId: st.dcmFolder && st.dcmFolder.id || ''}; }
+function keepFolder(r){ if (r && r.folderId) st.dcmFolder = {id:r.folderId, url:r.folderUrl||''}; }
 async function addPhotos(){
-  const files = await pickFiles('image/*', true);
-  for (const f of files){ try { const r = await Api.upload(f, SERVER ? 1600 : 900); st.tmpPhotos.push(SERVER ? {url:r.url, thumb:r.thumb, id:r.id} : r.url); $('#phs').innerHTML = photosHtml(); } catch(e){ toast('Gagal memproses foto: '+errMsg(e),'error'); } }
+  const files = await pickFiles('image/*', true); let ok = 0;
+  for (const f of files){ try { const r = await Api.uploadDcm(f, dcmMeta(), 1600); keepFolder(r); st.tmpPhotos.push(SERVER ? {url:r.url, thumb:r.thumb, id:r.id, name:f.name, pub:true} : {url:r.url, name:f.name, pub:true}); ok++; rePh(); } catch(e){ toast('Gagal mengunggah foto: '+errMsg(e),'error'); } }
+  if (ok) toast(SERVER ? `${ok} foto tersimpan di Google Drive dokumentasi.` : `${ok} foto ditambahkan.`);
 }
-async function saveDcm(id){
-  const f = formData('fDcm'); const errs = {}; if (!f.title) errs.title='Wajib diisi.'; if (!f.date) errs.date='Wajib diisi.'; if (!f.summary) errs.summary='Ringkasan wajib diisi.'; if (!markErr('fDcm', errs)) return;
-  await busy('#bDcm', async () => { const old = id ? S().documentation.find(x=>x.id===id) : null;
-    await Api.save('documentation', Object.assign(old?{...old}:{id:uid('dcm'), createdAt:nowISO(), createdBy:me().name}, {...f, photos:st.tmpPhotos}));
+function dcmFilesHtml(){ return (st.tmpDcmFiles||[]).map((f,i)=>`<div class="row" style="gap:8px;margin-bottom:4px">${ic('file')}<span class="small grow">${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a>`:esc(f.name)}</span><button type="button" class="btn btn-ghost btn-sm" aria-label="Hapus berkas" onclick="st.tmpDcmFiles.splice(${i},1);$('#dcmFiles').innerHTML=dcmFilesHtml()">${ic('x')}</button></div>`).join(''); }
+async function addDcmFiles(){
+  const files = await pickFiles('', true);
+  for (const f of files){ try { const r = await Api.uploadDcm(f, dcmMeta()); keepFolder(r); st.tmpDcmFiles.push({name:f.name, size:f.size, url:r.url||'', id:r.id||''}); $('#dcmFiles').innerHTML = dcmFilesHtml(); } catch(e){ toast('Gagal mengunggah berkas: '+errMsg(e),'error'); } }
+}
+async function saveDcm(id, gen){
+  const f = formData('fDcm'); const errs = {}; if (!f.title) errs.title='Wajib diisi.'; if (!f.date) errs.date='Wajib diisi.'; if (!f.summary) errs.summary='Deskripsi wajib diisi.'; if (!markErr('fDcm', errs)) return;
+  if (gen && !st.tmpPhotos.some(p=>p.pub) && st.tmpPhotos.length){ st.tmpPhotos.forEach(p=>p.pub=true); }
+  const pub = {enabled: !!f.publish}; Object.keys(f).filter(k=>k.startsWith('p_')).forEach(k => { pub[k.slice(2)] = f[k]; delete f[k]; }); delete f.publish;
+  let saved;
+  await busy(gen ? '#bDcmAi' : '#bDcm', async () => { const old = id ? S().documentation.find(x=>x.id===id) : null;
+    saved = Object.assign(old?{...old}:{id:uid('dcm'), createdAt:nowISO(), createdBy:me().name}, {...f, pub, photos:st.tmpPhotos, files:st.tmpDcmFiles, driveFolderId:st.dcmFolder.id||'', driveFolderUrl:st.dcmFolder.url||'', updatedAt:nowISO()});
+    await Api.save('documentation', saved);
     if (f.agendaId){ const a = S().agenda.find(x=>x.id===f.agendaId); if (a && a.status==='terjadwal'){ a.status='selesai'; await Api.save('agenda', a); } }
     closeModal(); render(); toast('Dokumentasi tersimpan.'); });
+  if (gen && saved) newsGenerate(saved.id);
+}
+
+/* ---- Berita otomatis (AI pakar branding) ---- */
+const NEWS_SYS = 'Anda adalah pakar branding dan hubungan masyarakat perguruan tinggi yang menulis untuk website resmi Universitas Esa Unggul (UEU), Jakarta. Olah data dokumentasi kegiatan Wakil Rektor Bidang Kemahasiswaan menjadi berita website yang memperkuat citra UEU sebagai kampus unggul, berintegritas, dan peduli pada pengembangan mahasiswa. Gunakan bahasa Indonesia baku (EYD), gaya jurnalistik, kalimat aktif, hangat, tanpa bahasa promosi bombastis. Struktur piramida terbalik: lead 5W+1H diawali "Jakarta, <tanggal> —", lalu detail, dampak bagi mahasiswa, dan penutup yang menegaskan komitmen UEU. Tubuh berita 300–550 kata (4–7 paragraf). JANGAN mengarang fakta, angka, nama, gelar, atau kutipan: kutipan langsung hanya dari data "Kutipan"; bila tidak ada, daftar kutipan kosong. Jangan cantumkan nomor telepon atau email pribadi. Keterangan foto satu per foto sesuai urutan, faktual, tanpa menebak identitas orang.';
+const NEWS_KEYS = 'judul (maks 90 karakter), subjudul, slug, lead, isi (array paragraf setelah lead), kutipan (array {teks, sumber}), keterangan_foto (array string, satu per foto), meta_deskripsi (140–160 karakter), kata_kunci (array), tagar (array), caption_medsos';
+function newsData(d){
+  const p = d.pub||{}, L = (k,v) => v ? `${k}: ${v}\n` : '';
+  return 'DATA KEGIATAN\n' + L('Nama kegiatan', d.title) + L('Tanggal', fmtD(d.date)) + L('Waktu', p.time) + L('Tempat', d.location) + L('Kategori', (CATS[d.category]||{}).label) + L('Penyelenggara / unit', p.organizer)
+    + L('Wakil Rektor Bidang Kemahasiswaan', warekSignName()) + L('Narasumber / tokoh', p.speakers) + L('Peserta', d.participants) + L('Jumlah peserta', p.count) + L('Deskripsi kegiatan', d.summary)
+    + L('Hasil, capaian & tindak lanjut', d.outcomes) + L('Kutipan', p.quote ? `"${p.quote}" — ${p.quoteBy||'narasumber'}` : '') + L('Pesan kunci', p.keyMessages) + L('Sasaran pembaca', p.audience) + L('Nada tulisan', p.tone)
+    + L('Kata kunci SEO', p.keywords) + L('Kontak humas', p.contact) + L('Jumlah foto terpilih', pubPhotos(d).length);
+}
+const slugify = s => String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80);
+function normNews(o, d){
+  const arr = v => Array.isArray(v) ? v.map(x => typeof x === 'string' ? x.trim() : x).filter(Boolean) : String(v||'').split(/\n|,/).map(s=>s.trim()).filter(Boolean);
+  const n = {judul:String(o.judul||d.title).trim().slice(0,140), subjudul:String(o.subjudul||'').trim(), slug:slugify(o.slug||o.judul||d.title), lead:String(o.lead||'').trim(),
+    isi:arr(o.isi).map(String), kutipan:(Array.isArray(o.kutipan)?o.kutipan:[]).filter(k=>k&&k.teks).map(k=>({teks:String(k.teks).trim(), sumber:String(k.sumber||'').trim()})),
+    keterangan_foto:arr(o.keterangan_foto).map(String), meta_deskripsi:String(o.meta_deskripsi||'').trim().slice(0,200), kata_kunci:arr(o.kata_kunci).map(String), tagar:arr(o.tagar).map(t=>'#'+String(t).replace(/^#+/,'').replace(/\s+/g,'')),
+    caption_medsos:String(o.caption_medsos||'').trim(), engine:o.engine||'template', model:o.model||'', generatedAt:o.generatedAt||nowISO(), generatedBy:o.generatedBy||(me()||{}).name||'Sistem'};
+  if (!n.lead && n.isi.length) n.lead = n.isi.shift();
+  return n;
+}
+function newsTemplate(d){
+  const p = d.pub||{}, wr = warekSignName(), cat = ((CATS[d.category]||{}).label||'kegiatan').toLowerCase();
+  const where = d.location ? ` di ${d.location}` : '', org = p.organizer ? ` melalui ${p.organizer}` : '';
+  const sentences = s => String(s||'').replace(/\s+/g,' ').trim();
+  const isi = [];
+  isi.push(`Kegiatan ini dihadiri oleh Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul, ${wr}${p.speakers?`, bersama ${p.speakers}`:''}${d.participants?`, serta ${d.participants}`:''}${p.count?` dengan jumlah peserta ${p.count} orang`:''}.`);
+  if (d.summary) isi.push(sentences(d.summary));
+  if (p.quote) isi.push(`"${sentences(p.quote).replace(/[.!?]+$/,"")}," ujar ${p.quoteBy||wr}.`);
+  if (d.outcomes) isi.push(`Sejumlah hasil penting dicapai dalam kegiatan tersebut, antara lain ${sentences(d.outcomes).replace(/\s?\d+\.\s/g,' ').replace(/\s+/g,' ').trim().replace(/\.$/,'')}.`);
+  if (p.keyMessages) isi.push(sentences(p.keyMessages).replace(/\.?$/,'.'));
+  isi.push(`Melalui kegiatan ini, Universitas Esa Unggul menegaskan komitmennya untuk terus menghadirkan ruang pengembangan diri, prestasi, dan karakter bagi mahasiswa, sejalan dengan upaya mencetak lulusan yang unggul dan siap berkontribusi bagi masyarakat.`);
+  const kw = (p.keywords||'').split(',').map(s=>s.trim()).filter(Boolean);
+  return normNews({judul: d.title.length < 70 ? `${d.title}: Wujud Komitmen UEU bagi Mahasiswa` : d.title, subjudul:`Wakil Rektor Bidang Kemahasiswaan, ${wr}, mendukung langsung kegiatan ini sebagai bagian dari pembinaan mahasiswa UEU.`,
+    lead:`Jakarta, ${fmtD(d.date,{noDay:true})} — Universitas Esa Unggul (UEU)${org} menyelenggarakan ${d.title}${where}${p.time?` pada pukul ${p.time}`:''}. Kegiatan ini menjadi bagian dari upaya UEU memperkuat layanan dan pengembangan kemahasiswaan.`,
+    isi, kutipan: p.quote ? [{teks:p.quote, sumber:p.quoteBy||wr}] : [], keterangan_foto: pubPhotos(d).map((x,i) => i===0 ? `Suasana ${d.title}${where}.` : `Dokumentasi ${d.title} (${i+1}).`),
+    meta_deskripsi:`${d.title} di Universitas Esa Unggul${where}: ${sentences(d.summary)}`.slice(0,158), kata_kunci: kw.length ? kw : ['Universitas Esa Unggul','kemahasiswaan',cat],
+    tagar:['UniversitasEsaUnggul','EsaUnggul','Kemahasiswaan'], caption_medsos:`${d.title}${where}. ${sentences(d.summary).slice(0,160)}${sentences(d.summary).length>160?'…':''} #UniversitasEsaUnggul #Kemahasiswaan`, engine:'template'}, d);
+}
+let SAMPLE_P = null;
+function sampleCap(){ if (!WEB_DEMO || !window.claude || typeof window.claude.use !== 'function') return Promise.resolve(null);
+  if (!SAMPLE_P) SAMPLE_P = window.claude.use('sample').catch(() => null);
+  return Promise.race([SAMPLE_P, new Promise(r => setTimeout(() => r(null), 8000))]); }
+async function dataUrlBlob(u){ try { if (!/^data:image\//.test(u)) return null; const r = await fetch(u); return await r.blob(); } catch(e){ return null; } }
+async function aiDemo(d){
+  const sample = await sampleCap(); if (!sample) return null;
+  const prompt = `${NEWS_SYS}\n\n${newsData(d)}\nTulis berita website dari data di atas. Balas HANYA satu objek JSON valid dengan kunci: ${NEWS_KEYS}.`;
+  const opts = {modelTier:'default'};
+  try { const lim = await sample.limits(); if (lim && lim.images){ const bl = (await Promise.all(pubPhotos(d).slice(0,4).map(p => dataUrlBlob(p.url)))).filter(Boolean); if (bl.length) opts.images = bl; } } catch(e){}
+  const o = await sample.json(prompt, opts);
+  if (!o || typeof o !== 'object' || !(o.lead || o.isi)) throw {message:'Jawaban AI tidak lengkap.'};
+  return normNews({...o, engine:'ai', model:'Claude'}, d);
+}
+Api.uploadDcm = async function(file, meta, maxPx){
+  if (!SERVER) return Api.upload(file, maxPx ? 900 : 0);
+  let dataUrl = await readFile(file); let mime = file.type || 'application/octet-stream';
+  if (maxPx && mime.startsWith('image/')) { dataUrl = await shrinkImage(dataUrl, maxPx); mime = 'image/jpeg'; }
+  return gs('apiUploadDokumentasi', DB.token, file.name, mime, dataUrl.split(',')[1], meta||{});
+};
+Api.genNews = async function(d){
+  if (SERVER) return normNews(await gs('apiBuatBerita', DB.token, d.id), d);
+  try { const r = await aiDemo(d); if (r) return r; } catch(e){ if (e && e.code === 'not_granted') {} else console.warn('AI demo:', e && (e.message||e.code)); }
+  return newsTemplate(d);
+};
+async function newsGenerate(id){
+  const d = S().documentation.find(x=>x.id===id); if (!d) return;
+  if (SERVER && !settings().aiReady){ toast('Pembuat berita AI belum aktif: admin perlu memasang kunci ANTHROPIC_API_KEY (lihat panduan). Draf template dibuat sebagai gantinya.','warn'); }
+  modal({title:'AI pakar branding sedang menulis…', body:`<div class="row" style="gap:14px;padding:10px 0"><span class="spinner"></span><div><div class="b">${esc(d.title)}</div><div class="small muted">Menyusun judul, lead, isi berita, keterangan ${pubPhotos(d).length} foto, meta SEO & caption media sosial. Biasanya 10–40 detik.</div></div></div>`, foot:''});
+  try {
+    const n = SERVER && !settings().aiReady ? newsTemplate(d) : await Api.genNews(d);
+    const caps = n.keterangan_foto||[]; let k = 0;
+    d.photos = (d.photos||[]).map(normPh).map(p => p.pub ? {...p, caption: caps[k++] || p.caption || ''} : p);
+    d.news = {...(d.news||{}), ...n, status: d.news && d.news.status==='terbit' ? 'terbit' : 'draf', updatedAt:nowISO()};
+    await Api.save('documentation', d);
+    closeModal(); render(); newsEditor(id);
+    toast(n.engine==='ai' ? 'Draf berita dari AI siap ditinjau.' : 'Draf berita dibuat dengan template otomatis.');
+  } catch(e){ closeModal(); toast('Gagal membuat berita: '+errMsg(e),'error'); }
+}
+function newsEditor(id){
+  const d = S().documentation.find(x=>x.id===id); if (!d || !d.news) return; const n = d.news;
+  st.tmpPhotos = (d.photos||[]).map(normPh);
+  modal({size:'lg', title:'Berita untuk Website', sub:`${esc(d.title)} · ${n.engine==='ai'?`ditulis AI pakar branding${n.model?' ('+esc(n.model)+')':''}`:'draf template otomatis'} · ${fmtD((n.generatedAt||'').slice(0,10)||todayS(),{short:true})}`, body:`<form id="fNews" onsubmit="event.preventDefault()">
+    <div class="f2"><div class="field"><label>Status publikasi</label><select class="input" name="status" onchange="$('#nUrl').style.display=this.value==='terbit'?'':'none'">${Object.entries(NEWS_STAT).map(([k,s])=>`<option value="${k}" ${n.status===k?'selected':''}>${s.label}</option>`).join('')}</select></div>
+      <div class="field" id="nUrl" style="${n.status==='terbit'?'':'display:none'}"><label>Tautan berita di website</label><input class="input" name="url" value="${esc(n.url||'')}" placeholder="https://esaunggul.ac.id/…"></div></div>
+    <div class="field"><label>Judul <span class="req">*</span></label><input class="input" name="judul" value="${esc(n.judul)}" maxlength="140"></div>
+    <div class="field"><label>Subjudul</label><input class="input" name="subjudul" value="${esc(n.subjudul)}"></div>
+    <div class="field"><label>Lead (paragraf pembuka)</label><textarea class="input" name="lead" rows="3">${esc(n.lead)}</textarea></div>
+    <div class="field"><label>Isi berita <span class="xs muted">— pisahkan paragraf dengan baris kosong</span></label><textarea class="input" name="isi" rows="12">${esc((n.isi||[]).join('\n\n'))}</textarea></div>
+    <div class="field"><label>Kutipan <span class="xs muted">— satu per baris: teks — sumber</span></label><textarea class="input" name="kutipan" rows="2">${esc((n.kutipan||[]).map(k=>`${k.teks} — ${k.sumber}`).join('\n'))}</textarea></div>
+    <div class="field"><span class="lbl">Foto publikasi <span class="xs muted">— pilih dari foto dokumentasi yang sudah diunggah, ★ = sampul, isi keterangan foto</span></span>
+      ${st.tmpPhotos.length ? `<div class="news-ph" id="nPh">${newsPhHtml()}</div>` : `<div class="small muted">Belum ada foto. Tambahkan foto lewat tombol Ubah pada dokumentasi.</div>`}</div>
+    <div class="field"><label>Meta deskripsi (SEO) <span class="xs muted" id="mdc">${(n.meta_deskripsi||'').length}/160</span></label><textarea class="input" name="meta_deskripsi" rows="2" oninput="$('#mdc').textContent=this.value.length+'/160'">${esc(n.meta_deskripsi)}</textarea></div>
+    <div class="f2"><div class="field"><label>Kata kunci</label><input class="input" name="kata_kunci" value="${esc((n.kata_kunci||[]).join(', '))}"></div><div class="field"><label>Tagar</label><input class="input" name="tagar" value="${esc((n.tagar||[]).join(' '))}"></div></div>
+    <div class="field"><label>Caption media sosial</label><textarea class="input" name="caption_medsos" rows="3">${esc(n.caption_medsos)}</textarea></div>
+  </form>`, foot:`<button class="btn btn-ghost" id="bRegen" onclick="regenNews('${d.id}')">${ic('undo')}Buat Ulang dengan AI</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="saveNews('${d.id}',true)">${ic('eye')}Pratinjau</button><button class="btn btn-primary" id="bNews" onclick="saveNews('${d.id}')">${ic('check')}Simpan Berita</button>`});
+}
+function newsPhHtml(){ return st.tmpPhotos.map((p,i)=>`<div class="nph ${p.pub?'on':''}"><div class="ph"><img src="${esc(photoSrc(p))}" alt=""><button type="button" class="star ${p.cover?'on':''}" title="Jadikan sampul" aria-label="Jadikan sampul" onclick="setCover(${i});reNph()">★</button><label class="pk"><input type="checkbox" ${p.pub?'checked':''} onchange="st.tmpPhotos[${i}].pub=this.checked;if(!this.checked)st.tmpPhotos[${i}].cover=false;reNph()">Tampilkan</label></div>
+  ${p.pub?`<input class="input input-sm" placeholder="Keterangan foto" value="${esc(p.caption||'')}" oninput="st.tmpPhotos[${i}].caption=this.value">`:''}</div>`).join(''); }
+function reNph(){ const el = $('#nPh'); if (el) el.innerHTML = newsPhHtml(); }
+function readNewsForm(d){
+  const f = formData('fNews');
+  const kut = f.kutipan.split('\n').map(l=>l.trim()).filter(Boolean).map(l => { const m = l.split(/\s+[—–-]\s+/); return {teks:m[0].replace(/^["“]|["”]$/g,''), sumber:m.slice(1).join(' — ')}; });
+  return {...d.news, status:f.status, url:/^https:\/\//.test(f.url||'') ? f.url : '', judul:f.judul, subjudul:f.subjudul, lead:f.lead, isi:f.isi.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean), kutipan:kut,
+    meta_deskripsi:f.meta_deskripsi, kata_kunci:f.kata_kunci.split(',').map(s=>s.trim()).filter(Boolean), tagar:f.tagar.split(/[\s,]+/).filter(Boolean).map(t=>'#'+t.replace(/^#+/,'')), caption_medsos:f.caption_medsos,
+    keterangan_foto: st.tmpPhotos.filter(p=>p.pub).map(p=>p.caption||'')};
+}
+async function saveNews(id, preview){
+  const d = S().documentation.find(x=>x.id===id); const f = formData('fNews');
+  if (!f.judul){ markErr('fNews', {judul:'Judul wajib diisi.'}); return; }
+  if (f.status==='terbit' && f.url && !/^https:\/\//.test(f.url)){ markErr('fNews', {url:'Gunakan tautan https://'}); return; }
+  const n = readNewsForm(d);
+  if (n.status !== (d.news.status||'draf')){ if (n.status==='disetujui'){ n.approvedBy = me().name; n.approvedAt = nowISO(); } if (n.status==='terbit'){ n.publishedAt = nowISO(); n.publishedBy = me().name; } }
+  const rec = {...d, news:{...n, updatedAt:nowISO()}, photos:st.tmpPhotos};
+  try { await Api.save('documentation', rec); } catch(e){ toast(errMsg(e),'error'); return; }
+  render();
+  if (preview) return newsPreview(id);
+  closeModal(); toast('Berita tersimpan.');
+  if (n.status==='review'){ const wr = warekUser(); if (wr && isAdmin()) notifyUser(wr.id, `Berita "${n.judul}" menunggu persetujuan untuk dipublikasikan.`, id); }
+}
+function notifyUser(userId, text, ref){ try { Api.save('notifications', {id:uid('ntf'), userId, text, at:nowISO(), read:false, ref}); } catch(e){} }
+function regenNews(id){ confirmBox('Buat ulang berita?', 'Isi berita & keterangan foto saat ini akan diganti dengan versi baru dari AI. Perubahan yang belum disimpan akan hilang.', 'Buat Ulang', async()=>{ const d = S().documentation.find(x=>x.id===id); d.photos = st.tmpPhotos; closeModal(); newsGenerate(id); }); }
+function newsHtml(d, exp){
+  const n = d.news, ps = pubPhotos(d), cv = ps.find(p => p.cover) || ps[0] || null, rest = ps.filter(p => p !== cv);
+  const src = p => exp ? photoFull(p) : photoSrc(p);
+  const fig = (p, big) => p ? `<figure style="margin:${big?'0 0 18px':'18px 0'}"><img src="${esc(src(p))}" alt="${esc(p.caption||n.judul)}" style="width:100%;border-radius:10px;display:block;${big?'max-height:440px;object-fit:cover':''}">${p.caption?`<figcaption style="font-size:13px;color:#5B6B7F;margin-top:6px">${esc(p.caption)}</figcaption>`:''}</figure>` : '';
+  const paras = n.isi||[]; const q = (n.kutipan||[])[0];
+  let body = `<p><b>${esc(n.lead)}</b></p>`;
+  paras.forEach((t,i) => { body += `<p>${esc(t)}</p>`; if (i===1 && q && !paras.some(x=>x.includes(q.teks.slice(0,30)))) body += `<blockquote style="border-left:4px solid #EF592F;margin:18px 0;padding:6px 16px;font-size:18px;font-style:italic;color:#0B4F7C">“${esc(q.teks)}”<div style="font-size:13px;font-style:normal;color:#5B6B7F;margin-top:6px">— ${esc(q.sumber)}</div></blockquote>`; if (i===2 && rest[0]) body += fig(rest[0]); });
+  const gal = rest.slice(paras.length>2?1:0);
+  return `<article style="font-family:'Plus Jakarta Sans',Arial,sans-serif;color:#15202B;line-height:1.7;font-size:15.5px;max-width:760px;margin:0 auto">
+    <div style="font-size:12px;font-weight:800;letter-spacing:.06em;color:#0876B9;text-transform:uppercase">Berita Kemahasiswaan · Universitas Esa Unggul</div>
+    <h1 style="font-size:28px;line-height:1.25;margin:8px 0 6px;color:#0B2540">${esc(n.judul)}</h1>${n.subjudul?`<div style="font-size:16px;color:#46566A;margin-bottom:10px">${esc(n.subjudul)}</div>`:''}
+    <div style="font-size:13px;color:#5B6B7F;margin-bottom:16px">${fmtD(d.date)}${d.location?' · '+esc(d.location):''}</div>${fig(cv, true)}${body}
+    ${gal.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:18px 0">${gal.map(p=>`<figure style="margin:0"><img src="${esc(src(p))}" alt="${esc(p.caption||'')}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;display:block">${p.caption?`<figcaption style="font-size:12px;color:#5B6B7F;margin-top:4px">${esc(p.caption)}</figcaption>`:''}</figure>`).join('')}</div>`:''}
+    ${(n.kata_kunci||[]).length?`<div style="margin-top:18px">${n.kata_kunci.map(k=>`<span style="display:inline-block;background:#EBF5FC;color:#0876B9;border-radius:99px;padding:3px 10px;font-size:12px;font-weight:700;margin:0 6px 6px 0">${esc(k)}</span>`).join('')}</div>`:''}
+  </article>`;
+}
+function newsText(d){ const n = d.news; return [n.judul, n.subjudul, '', n.lead, '', ...(n.isi||[]).flatMap(p=>[p,'']), (n.kutipan||[]).map(k=>`“${k.teks}” — ${k.sumber}`).join('\n'), '', 'Meta deskripsi: '+n.meta_deskripsi, 'Kata kunci: '+(n.kata_kunci||[]).join(', '), '', 'Caption media sosial:', n.caption_medsos, (n.tagar||[]).join(' ')].join('\n').replace(/\n{3,}/g,'\n\n').trim(); }
+function newsPreview(id){
+  const d = S().documentation.find(x=>x.id===id); if (!d || !d.news) return; const n = d.news;
+  modal({size:'lg', title:'Pratinjau Berita', sub:`<span class="badge tone-${NEWS_STAT[n.status||'draf'].tone}">${NEWS_STAT[n.status||'draf'].label}</span> · ${pubPhotos(d).length} foto`, body:`<div class="news-prev">${newsHtml(d)}</div>
+    <div class="sec" style="margin-top:20px"><h4>Untuk media sosial</h4><div class="small" style="white-space:pre-wrap">${esc(n.caption_medsos||'')}\n${esc((n.tagar||[]).join(' '))}</div></div>
+    <div class="sec"><h4>SEO</h4><div class="small"><b>Slug:</b> ${esc(n.slug||'')}<br><b>Meta deskripsi:</b> ${esc(n.meta_deskripsi||'')}</div></div>
+    ${n.drive?`<div class="sec"><h4>Tersimpan di Google Drive</h4><a href="${esc(n.drive.folderUrl)}" target="_blank" rel="noopener">${ic('ext')}Folder Publikasi Website</a></div>`:''}`,
+    foot:`<button class="btn btn-ghost" onclick="newsEditor('${d.id}')">${ic('edit')}Ubah</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="copyNews('${d.id}','text')">${ic('file')}Salin Teks</button><button class="btn btn-ghost" onclick="copyNews('${d.id}','html')">${ic('link')}Salin HTML</button>${SERVER?`<button class="btn btn-primary" id="bNDrive" onclick="newsToDrive('${d.id}')">${ic('upload')}Simpan ke Drive</button>`:''}`});
+}
+async function copyText(t){ try { await navigator.clipboard.writeText(t); return true; } catch(e){ const ta = document.createElement('textarea'); ta.value = t; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch(_){} ta.remove(); return ok; } }
+async function copyNews(id, kind){ const d = S().documentation.find(x=>x.id===id); const ok = await copyText(kind==='html' ? newsHtml(d, true) : newsText(d)); toast(ok ? (kind==='html'?'HTML berita disalin — tempel di editor website (mode HTML).':'Teks berita disalin.') : 'Peramban menolak menyalin otomatis.', ok?'success':'warn'); }
+async function newsToDrive(id){
+  const d = S().documentation.find(x=>x.id===id);
+  await busy('#bNDrive', async () => { const r = await gs('apiSimpanBerita', DB.token, id, newsHtml(d, true)); d.news = {...d.news, drive:r}; await Api.save('documentation', d); toast('Naskah berita (HTML & PDF) tersimpan di folder kegiatan.'); newsPreview(id); });
+}
+function samplePhotos(title){
+  const mk = (c1, c2, label) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c1}"/><stop offset="1" stop-color="${c2}"/></linearGradient></defs><rect width="800" height="600" fill="url(#g)"/><circle cx="400" cy="250" r="70" fill="none" stroke="#fff" stroke-width="10" opacity=".8"/><rect x="300" y="200" width="200" height="130" rx="18" fill="none" stroke="#fff" stroke-width="10" opacity=".8"/><text x="400" y="440" font-family="Arial" font-size="34" font-weight="700" fill="#fff" text-anchor="middle">${label}</text><text x="400" y="485" font-family="Arial" font-size="22" fill="#fff" opacity=".85" text-anchor="middle">Foto contoh — mode demo</text></svg>`);
+  return [{url:mk('#0876B9','#0B4F7C','Penandatanganan MoU'), pub:true, cover:true, caption:''}, {url:mk('#EF592F','#B8401C','Sesi diskusi'), pub:true, caption:''}, {url:mk('#0E9F6E','#0B6B4B','Foto bersama'), pub:true, caption:''}, {url:mk('#64748B','#334155','Suasana ruangan'), pub:false, caption:''}];
+}
+function seedPub(doc){
+  if (!doc) return;
+  doc.photos = samplePhotos(doc.title);
+  doc.pub = {enabled:true, time:'10.00–12.00 WIB', organizer:'Biro Kemahasiswaan & Kantor Kerja Sama UEU', speakers:'Perwakilan Komunitas Startup Jakarta', count:'±40', quote:'Kolaborasi ini membuka ruang nyata bagi mahasiswa untuk belajar langsung dari ekosistem startup dan membangun usaha yang berdampak.', quoteBy:'Dr. Mury Kuswari, S.Pd., M.Si, Wakil Rektor Bidang Kemahasiswaan', keyMessages:'UEU serius membina kewirausahaan mahasiswa melalui kolaborasi dengan komunitas dan industri.', audience:PUB_AUD[0], tone:PUB_TONES[0], keywords:'kewirausahaan mahasiswa, Universitas Esa Unggul, MoU, inkubasi startup', contact:'Humas Universitas Esa Unggul'};
+  const n = newsTemplate(doc); let k = 0;
+  doc.photos = doc.photos.map(p => p.pub ? {...p, caption:n.keterangan_foto[k++]||''} : p);
+  doc.news = {...n, status:'draf', generatedBy:'Sistem (contoh)'};
 }
 function printReport(){
   const t = todayS(); const list = [...S().documentation].sort((a,b)=>a.date.localeCompare(b.date));

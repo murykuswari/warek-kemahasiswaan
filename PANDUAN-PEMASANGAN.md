@@ -53,6 +53,8 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
    - `SANDI_AWAL`: kata sandi awal akun admin & WR (wajib diganti setelah masuk pertama kali).
    - `CALENDAR_ID` (opsional): ID kalender bersama bila tidak ingin memakai kalender utama.
    - `EMAIL_UNDANGAN`: kotak email yang dipindai untuk undangan (bawaan: `mury@esaunggul.ac.id`). Akun ini otomatis diberi akses edit ke database saat `setup`.
+   - `FOLDER_DOKUMENTASI`: ID folder Google Drive tempat semua dokumentasi kegiatan disimpan. Bawaannya folder `1fOWHWch64D6072EJQ81lTRrSNcOu1cwC` (https://drive.google.com/drive/folders/1fOWHWch64D6072EJQ81lTRrSNcOu1cwC). **Bagikan folder ini ke akun pemasang skrip sebagai Editor** sebelum menjalankan `setup`.
+   - `AI_MODEL` / `AI_EFFORT`: model penulis berita (bawaan `claude-opus-5-5`, tingkat `low` agar selesai dalam batas waktu Apps Script).
 6. Pilih fungsi **`setup`** di toolbar, lalu klik **Run**. Izinkan akses (Sheets, Drive, Gmail, Calendar). Lihat *Execution log*: tautan database dan akun yang dibuat akan tampil di sana.
 7. **Deploy → New deployment → Select type: Web app**
    - *Execute as*: **Me**
@@ -63,6 +65,7 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
 10. Di *Profil Saya*, admin mengisi **nama lengkap** dan **nama sapaan** (mis. *Bu Sari*). Setiap kali masuk, sistem menyapa sesuai nama tersebut.
 
 11. (Opsional, disarankan) Pasang **pemindai email undangan**. Lihat bagian berikutnya.
+12. (Opsional, disarankan) Aktifkan **penulis berita AI**. Lihat bagian *Dokumentasi, Google Drive & Berita Website*.
 
 > **Memperbarui aplikasi:** setelah mengubah kode, pilih **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. URL tetap sama.
 
@@ -181,6 +184,63 @@ Nama pada TTE: **Dr. Mury Kuswari, S.Pd., M.Si** (dapat diubah WR di *Profil Say
 
 > **Catatan hukum.** TTE ini termasuk *tanda tangan elektronik tidak tersertifikasi*. Menurut Pasal 11 UU ITE dan PP No. 71 Tahun 2019, tanda tangan semacam ini tetap memiliki kekuatan hukum selama memenuhi syaratnya: terkait hanya dengan penanda tangan, berada dalam kuasa penanda tangan, serta perubahan tanda tangan dan dokumen dapat diketahui. Sistem ini dirancang memenuhi syarat-syarat tersebut, dan cocok untuk surat internal, rekomendasi, pengesahan proposal, dan sejenisnya. Untuk dokumen yang memerlukan kekuatan pembuktian tertinggi (kontrak dengan pihak luar, ijazah, dokumen ke kementerian), gunakan **TTE tersertifikasi** dari Penyelenggara Sertifikasi Elektronik (PSrE) berinduk Kominfo, misalnya BSrE–BSSN. Sebaiknya terbitkan juga **SK/Peraturan Rektor** yang menetapkan TTE ber-QR ini sebagai pengganti tanda tangan basah di lingkungan UEU.
 
+## Dokumentasi, Google Drive & Berita Website (AI pakar branding)
+
+### Penyimpanan ke Google Drive
+Semua foto dan berkas yang diunggah di menu **Dokumentasi Kegiatan** otomatis masuk ke folder Drive dokumentasi (`KONFIG.FOLDER_DOKUMENTASI`). Sistem membuat subfolder rapi per kegiatan:
+
+```
+Folder dokumentasi/
+└── 2027/
+    └── 2027-07-10 — Pelepasan Kontingen PIMNAS 2027/
+        ├── foto-1.jpg, foto-2.jpg, …        (foto dikompres ±1600 px)
+        ├── daftar-hadir.pdf, materi.pptx    (berkas pendukung)
+        └── Publikasi Website/
+            ├── Berita — <judul>.html        (siap tempel ke CMS website)
+            └── Berita — <judul>.pdf
+```
+
+- Foto dan berkas dapat diunggah **banyak sekaligus**. Berkas dibagikan "siapa pun di esaunggul.ac.id yang memiliki tautan dapat melihat".
+- Admin maupun WR dapat menginput dokumentasi. Pemohon tidak memiliki akses.
+- Menghapus dokumentasi di dashboard **tidak** menghapus file di Drive (tetap sebagai arsip).
+- Jika folder tidak dapat diakses, unggahan ditolak dengan pesan yang jelas. Periksa kembali izin Editor akun pemasang. Log `setup` juga menampilkan status folder ini.
+
+### Publikasi website (branding)
+Centang **Publikasikan di website (kebutuhan branding)** pada formulir dokumentasi. Kolom tambahan akan muncul:
+
+| Kolom | Kegunaan |
+|---|---|
+| Nama kegiatan, tanggal, tempat, deskripsi, hasil & tindak lanjut, peserta | Data dasar berita (wajib: nama, tanggal, deskripsi) |
+| Waktu kegiatan, penyelenggara/unit, jumlah peserta | Kelengkapan 5W+1H |
+| Narasumber/tokoh | Disebut sesuai nama & jabatan yang diisi |
+| Kutipan + sumber kutipan | Satu-satunya sumber kutipan langsung dalam berita |
+| Pesan kunci/keunggulan | Nilai yang ingin ditonjolkan untuk citra UEU |
+| Sasaran pembaca, nada tulisan | Menyesuaikan gaya bahasa |
+| Kata kunci SEO, kontak humas | Untuk meta & penutup berita |
+
+**Memilih foto:** setiap foto yang diunggah memiliki centang **Berita** (tampil di publikasi) dan tombol **★** (foto sampul). Foto dapat dipilih **lebih dari satu**, dan pilihan dapat diubah lagi di editor berita dari foto yang sudah diunggah.
+
+### Berita otomatis oleh AI
+Klik **Simpan & Buat Berita AI** (atau **Buat Berita dengan AI** di detail dokumentasi). AI bertindak sebagai **pakar branding & humas perguruan tinggi** dan menyusun:
+judul, subjudul, lead (5W+1H), isi berita piramida terbalik (300–550 kata), kutipan, **keterangan untuk setiap foto terpilih** (AI melihat fotonya), meta deskripsi SEO, slug, kata kunci, tagar, dan caption media sosial.
+
+Aturan yang dipegang AI: bahasa Indonesia baku, tidak mengarang fakta/angka/nama/kutipan, dan tidak mencantumkan nomor telepon atau email pribadi.
+
+Setelah itu, berita terbuka di **editor** untuk ditinjau dan diubah. Status publikasi: *Draf → Menunggu persetujuan → Disetujui → Terbit di website* (isi tautan beritanya). Dari **Pratinjau**, berita dapat **Disalin sebagai HTML** (tempel ke editor website mode HTML), **Disalin sebagai teks**, atau **Disimpan ke Drive** (HTML + PDF di subfolder *Publikasi Website*).
+
+> AI membantu menyusun draf. **Selalu tinjau** nama, gelar, dan angka sebelum menerbitkan.
+
+### Mengaktifkan penulis berita AI (Claude API)
+1. Buat kunci API di **https://platform.claude.com** (akun Console Anthropic milik kampus) → *API Keys* → *Create Key*. Pemakaian ditagih per token (satu berita umumnya hanya beberapa sen dolar AS).
+2. Di editor Apps Script: ⚙️ **Project Settings → Script Properties → Add script property**.
+   - Property: `ANTHROPIC_API_KEY`
+   - Value: kunci API tersebut
+3. Simpan. Pastikan `appsscript.json` terbaru (berisi izin `script.external_request`), lalu **Deploy → Manage deployments → New version**. Saat pertama kali dipakai, izinkan akses "Connect to an external service".
+
+Kunci hanya tersimpan di server (Script Properties) dan tidak pernah dikirim ke browser. Selama kunci belum dipasang, tombol AI tetap berfungsi tetapi menghasilkan **draf template otomatis** dari data yang diisi.
+
+Data yang dikirim ke AI hanya isi dokumentasi kegiatan tersebut dan foto yang dicentang **Berita** (maks. 6 foto). Tidak ada data pemohon, email, atau agenda lain yang dikirim.
+
 ## Privasi jadwal Wakil Rektor
 
 Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** sebagai "Sudah ada agenda". Judul, tempat, dan peserta kegiatan tidak pernah dikirim ke mereka. Saat menambah atau mengubah agenda, admin dapat memilih **keterangan umum** yang boleh dilihat pemohon, misalnya Mengajar, Rapat Pimpinan, Meeting Biro, Rapat Koordinasi, Tugas Luar Kampus, Dinas Luar Kota, Menerima Tamu, Kegiatan Kemahasiswaan, Bimbingan Mahasiswa, Ujian / Sidang, Acara Seremonial, atau Tidak di Kantor. Admin juga bisa mengisi keterangan sendiri (maks. 40 karakter). Jika pemohon mengusulkan waktu yang bentrok, sistem memberi peringatan.
@@ -193,6 +253,7 @@ Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** s
 - Database (Google Sheets) dan folder Drive hanya dapat diakses pemilik akun pemasang dan akun pemindai email (mury@esaunggul.ac.id). Jangan bagikan spreadsheet tersebut ke pihak lain.
 - Undangan dari email hanya terlihat oleh admin dan Wakil Rektor, tidak pernah oleh pemohon.
 - Halaman verifikasi TTE hanya menampilkan data yang diperlukan untuk memeriksa keabsahan (tanpa email, catatan, atau data pemohon). Jangan pernah membagikan nilai `TTE_SECRET`.
+- Kunci AI (`ANTHROPIC_API_KEY`) hanya disimpan di Script Properties. Jangan menulisnya di kode atau membagikannya.
 - Lupa kata sandi admin: ubah email & sandi di fungsi `resetSandiManual()` pada Code.gs, lalu jalankan dari editor.
 
 ## Batasan yang perlu diketahui
@@ -201,5 +262,7 @@ Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** s
 - Satu entri data maksimal ±49.000 karakter. Foto & berkas disimpan di Drive, sehingga batas ini aman.
 - Pembacaan otomatis undangan bersifat bantuan. Surat dengan format tidak lazim (mis. tanggal hanya ada di lampiran PDF/gambar) bisa terbaca tanpa tanggal/jam dan diberi tanda *Perlu dicek*. Selalu periksa sebelum menyimpan.
 - Pemindai hanya melihat email 3 hari terakhir di Kotak Masuk. Email yang sudah diarsipkan sebelum terpindai tidak ikut terbaca.
+- Pembuatan berita AI berlangsung ±10–40 detik. Bila muncul pesan batas waktu atau "layanan AI menolak permintaan", coba lagi beberapa saat kemudian.
+- Thumbnail foto Drive hanya tampil bagi pengguna yang masuk dengan akun @esaunggul.ac.id. Untuk website publik, unggah ulang foto terpilih ke CMS website atau ubah berbagi folder *Publikasi Website* menjadi publik.
 - Tautan Google Meet tidak dibuat otomatis. Admin menempelkan tautan rapat saat menyetujui pengajuan daring.
 - Pihak luar yang tidak memakai akun Google tetap menerima undangan kalender sebagai lampiran email (.ics) yang bisa ditambahkan ke Outlook/iPhone.

@@ -9,6 +9,8 @@
  *  - Kalender      : Google Calendar — undangan otomatis ke pemohon & WR
  *  - Undangan email: PemindaiEmail.gs membaca Gmail WR → menu "Undangan Email"
  *  - TTE          : tanda tangan elektronik ber-QR (logo UEU) + halaman verifikasi publik
+ *  - Dokumentasi  : foto/berkas masuk ke folder Drive KONFIG.FOLDER_DOKUMENTASI
+ *  - Berita AI    : draf berita website oleh AI pakar branding (Claude API, kunci di Script Properties)
  *
  *  LANGKAH CEPAT (detail di PANDUAN-PEMASANGAN.md):
  *   1. Isi KONFIGURASI di bawah.
@@ -41,7 +43,15 @@ const KONFIG = {
   // Alamat balasan (reply-to) email, kosongkan bila tidak perlu
   REPLY_TO: '',
   // Lama sesi login (jam, maks 6)
-  SESI_JAM: 6
+  SESI_JAM: 6,
+  // Folder Google Drive tempat SEMUA dokumentasi kegiatan (foto & berkas) disimpan.
+  // Akun pemasang skrip harus punya akses EDIT ke folder ini.
+  // https://drive.google.com/drive/folders/1fOWHWch64D6072EJQ81lTRrSNcOu1cwC
+  FOLDER_DOKUMENTASI: '1fOWHWch64D6072EJQ81lTRrSNcOu1cwC',
+  // Penulis berita otomatis (AI pakar branding) — Claude API dari Anthropic.
+  // Kunci API disimpan di Script Properties dengan nama ANTHROPIC_API_KEY (JANGAN ditulis di sini).
+  AI_MODEL: 'claude-opus-5-5',
+  AI_EFFORT: 'low'          // 'low' cepat (aman dari batas waktu Apps Script); 'medium' lebih matang tetapi lebih lama
 };
 // ===========================================================
 
@@ -121,6 +131,8 @@ function setup() {
   Logger.log('Database  : ' + ss.getUrl());
   Logger.log('DB_ID     : ' + ss.getId() + '   ← salin ke PemindaiEmail.gs bila pemindai dipasang di akun lain');
   Logger.log('Folder    : ' + DriveApp.getFolderById(props.getProperty('FOLDER_ID')).getUrl());
+  try { Logger.log('Dokumentasi: ' + dcmRoot_().getUrl()); } catch (e) { Logger.log('PERINGATAN: ' + e.message); }
+  if (!props.getProperty('ANTHROPIC_API_KEY')) Logger.log('Info: pembuat berita AI belum aktif — tambahkan Script Property ANTHROPIC_API_KEY.');
   if (created.length) Logger.log('Akun dibuat (sandi awal: ' + KONFIG.SANDI_AWAL + ')\n' + created.join('\n'));
   Logger.log('Setup selesai. Lanjutkan: Deploy ▸ New deployment ▸ Web app.');
 }
@@ -254,6 +266,10 @@ function apiGetData(token) {
     PUBLIC_SETTINGS.forEach(function (k) { data.settings[k] = settings[k]; });
   }
   try { data.settings.appUrl = ScriptApp.getService().getUrl(); } catch (e) { /* belum di-deploy */ }
+  if (isStaff_(u)) {
+    data.settings.aiReady = !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+    data.settings.dcmFolderUrl = 'https://drive.google.com/drive/folders/' + KONFIG.FOLDER_DOKUMENTASI;
+  }
   return { data: data, me: strip_(u) };
 }
 
@@ -331,7 +347,7 @@ function apiSaveSettings(token, obj) {
   if (!isStaff_(u)) throw new Error('Akses ditolak.');
   const cur = readSettings_();
   Object.keys(obj || {}).forEach(function (k) {
-    if (k === 'id') return;
+    if (k === 'id' || k === 'appUrl' || k === 'aiReady' || k === 'dcmFolderUrl') return;   // nilai turunan server
     if (k === 'tteDelegate') { if (u.role === 'warek') cur[k] = obj[k] !== false; return; }   // hanya WR yang memberi/mencabut mandat TTE
     if (u.role !== 'admin' && k.indexOf('seen_') !== 0) return;   // WR hanya menyimpan status baca notifikasi
     cur[k] = obj[k];
@@ -353,6 +369,150 @@ function apiUpload(token, name, mime, b64) {
   try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ }
   const id = file.getId();
   return { name: name, mime: mime, size: bytes.length, id: id, url: file.getUrl(), thumb: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w800' };
+}
+
+/* ------------------------------------------------ Dokumentasi → Google Drive */
+/** Folder induk dokumentasi (KONFIG.FOLDER_DOKUMENTASI). */
+function dcmRoot_() {
+  try { return DriveApp.getFolderById(KONFIG.FOLDER_DOKUMENTASI); }
+  catch (e) { throw new Error('Folder Drive dokumentasi tidak dapat diakses. Pastikan akun pemasang skrip memiliki akses EDIT ke folder ' + KONFIG.FOLDER_DOKUMENTASI + '.'); }
+}
+function subFolder_(parent, name) { const it = parent.getFoldersByName(name); return it.hasNext() ? it.next() : parent.createFolder(name); }
+/** Folder per kegiatan: <induk>/<tahun>/<yyyy-MM-dd — Nama Kegiatan>. */
+function dcmFolder_(meta) {
+  meta = meta || {};
+  const root = dcmRoot_();
+  if (meta.folderId) {
+    try {
+      const f = DriveApp.getFolderById(String(meta.folderId));
+      const ps = f.getParents();
+      while (ps.hasNext()) { const p = ps.next(); const gp = p.getParents(); if (p.getId() === root.getId()) return f; while (gp.hasNext()) if (gp.next().getId() === root.getId()) return f; }
+    } catch (e) { /* folder lama tidak ada — buat baru */ }
+  }
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(meta.date || '')) ? String(meta.date) : Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  const title = String(meta.title || 'Kegiatan tanpa judul').replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90);
+  return subFolder_(subFolder_(root, date.slice(0, 4)), date + ' — ' + title);
+}
+/** Unggah foto/berkas dokumentasi ke folder kegiatan di Drive dokumentasi. */
+function apiUploadDokumentasi(token, name, mime, b64, meta) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const bytes = Utilities.base64Decode(b64);
+  if (bytes.length > 20 * 1024 * 1024) throw new Error('Ukuran berkas maksimal 20 MB.');
+  const folder = dcmFolder_(meta);
+  const safe = String(name || 'foto').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+  const file = folder.createFile(Utilities.newBlob(bytes, mime || 'application/octet-stream', safe));
+  file.setDescription('Dokumentasi: ' + String((meta && meta.title) || '') + ' — diunggah oleh ' + u.name + ' <' + u.email + '>');
+  try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain / shared drive */ }
+  const id = file.getId();
+  return { name: name, mime: mime, size: bytes.length, id: id, url: file.getUrl(), thumb: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w800',
+    folderId: folder.getId(), folderUrl: folder.getUrl() };
+}
+
+/* ------------------------------------- Berita otomatis (AI pakar branding) */
+const BERITA_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['judul', 'subjudul', 'slug', 'lead', 'isi', 'kutipan', 'keterangan_foto', 'meta_deskripsi', 'kata_kunci', 'tagar', 'caption_medsos'],
+  properties: {
+    judul: { type: 'string', description: 'Judul berita, maks. 90 karakter, aktif dan menarik' },
+    subjudul: { type: 'string', description: 'Satu kalimat pendukung judul' },
+    slug: { type: 'string', description: 'slug URL huruf kecil dengan tanda hubung' },
+    lead: { type: 'string', description: 'Paragraf teras (5W+1H), diawali kota dan tanggal' },
+    isi: { type: 'array', items: { type: 'string' }, description: 'Paragraf tubuh berita setelah lead, berurutan' },
+    kutipan: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['teks', 'sumber'], properties: { teks: { type: 'string' }, sumber: { type: 'string' } } }, description: 'Hanya kutipan yang ada di data' },
+    keterangan_foto: { type: 'array', items: { type: 'string' }, description: 'Satu keterangan per foto, sesuai urutan foto' },
+    meta_deskripsi: { type: 'string', description: 'Meta description SEO, 140-160 karakter' },
+    kata_kunci: { type: 'array', items: { type: 'string' } },
+    tagar: { type: 'array', items: { type: 'string' } },
+    caption_medsos: { type: 'string', description: 'Caption Instagram/LinkedIn singkat' }
+  }
+};
+const BERITA_SISTEM = [
+  'Anda adalah pakar branding dan hubungan masyarakat perguruan tinggi yang menulis untuk website resmi Universitas Esa Unggul (UEU), Jakarta.',
+  'Tugas Anda: mengolah data dokumentasi kegiatan Wakil Rektor Bidang Kemahasiswaan menjadi berita website yang memperkuat citra UEU sebagai kampus yang unggul, berintegritas, dan peduli pada pengembangan mahasiswa.',
+  'Aturan penulisan:',
+  '- Bahasa Indonesia baku sesuai EYD, gaya jurnalistik, kalimat aktif, jernih, dan hangat; hindari klise berlebihan dan bahasa promosi yang bombastis.',
+  '- Struktur piramida terbalik: lead memuat 5W+1H dan diawali "Jakarta, <tanggal> —" (atau kota tempat kegiatan), lalu detail, dampak bagi mahasiswa, dan penutup yang menegaskan komitmen UEU.',
+  '- Panjang tubuh berita 300–550 kata (4–7 paragraf).',
+  '- Sebut jabatan dengan benar: "Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul" diikuti nama yang diberikan.',
+  '- JANGAN mengarang fakta, angka, nama, gelar, atau kutipan. Kutipan langsung hanya boleh diambil dari data "Kutipan". Bila tidak ada, kosongkan daftar kutipan dan tulis tanpa kutipan langsung.',
+  '- Jangan mencantumkan nomor telepon atau email pribadi, kecuali kontak humas yang diberikan.',
+  '- Keterangan foto: satu per foto sesuai urutan, deskriptif dan faktual; jika ada gambar, jelaskan apa yang tampak tanpa menebak identitas orang.',
+  '- Isi semua kolom keluaran sesuai skema.'
+].join('\n');
+
+function beritaPrompt_(d, wrName) {
+  const p = d.pub || {};
+  const L = function (k, v) { return v ? k + ': ' + String(v).slice(0, 3000) + '\n' : ''; };
+  return 'DATA KEGIATAN\n' +
+    L('Nama kegiatan', d.title) + L('Tanggal', d.date) + L('Waktu', p.time) + L('Tempat', d.location) +
+    L('Kategori', d.category) + L('Penyelenggara / unit', p.organizer) + L('Wakil Rektor Bidang Kemahasiswaan', wrName) +
+    L('Narasumber / tokoh', p.speakers) + L('Peserta', d.participants) + L('Jumlah peserta', p.count) +
+    L('Deskripsi kegiatan', d.summary) + L('Hasil, capaian & tindak lanjut', d.outcomes) +
+    L('Kutipan', p.quote ? '"' + p.quote + '" — ' + (p.quoteBy || 'narasumber') : '') +
+    L('Pesan kunci yang ingin ditonjolkan', p.keyMessages) + L('Sasaran pembaca', p.audience) +
+    L('Nada tulisan', p.tone) + L('Kata kunci SEO', p.keywords) + L('Kontak humas', p.contact) +
+    L('Jumlah foto terpilih', p.photoCount) +
+    '\nTulis berita website berdasarkan data di atas.';
+}
+
+/** Membuat draf berita dengan Claude dari data dokumentasi (dcmId). */
+function apiBuatBerita(token, dcmId) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+  if (!key) throw new Error('Kunci AI belum dipasang. Tambahkan Script Property ANTHROPIC_API_KEY (lihat PANDUAN-PEMASANGAN.md).');
+  const d = findById_('documentation', dcmId);
+  if (!d) throw new Error('Dokumentasi tidak ditemukan.');
+  const wr = readAll_('users').filter(function (x) { return x.role === 'warek'; })[0] || {};
+  const photos = (d.photos || []).filter(function (p) { return p && typeof p === 'object' && p.pub; });
+  d.pub = Object.assign({}, d.pub, { photoCount: photos.length });
+  const content = [];
+  photos.slice(0, 6).forEach(function (p) {          // foto terpilih dikirim agar keterangan foto akurat
+    try {
+      const blob = DriveApp.getFileById(p.id).getBlob();
+      if (blob.getBytes().length < 4 * 1024 * 1024) content.push({ type: 'image', source: { type: 'base64', media_type: blob.getContentType() || 'image/jpeg', data: Utilities.base64Encode(blob.getBytes()) } });
+    } catch (e) { /* lewati foto yang tidak terbaca */ }
+  });
+  content.push({ type: 'text', text: beritaPrompt_(d, wr.signName || KONFIG.WAREK_NAMA_TTD) });
+  const body = {
+    model: KONFIG.AI_MODEL, max_tokens: 16000,
+    system: BERITA_SISTEM,
+    output_config: { effort: KONFIG.AI_EFFORT || 'low', format: { type: 'json_schema', schema: BERITA_SCHEMA } },
+    fallbacks: 'default',
+    messages: [{ role: 'user', content: content }]
+  };
+  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    payload: JSON.stringify(body)
+  });
+  const code = res.getResponseCode();
+  let j = {};
+  try { j = JSON.parse(res.getContentText()); } catch (e) { /* bukan JSON */ }
+  if (code !== 200) throw new Error('Layanan AI menolak permintaan (' + code + '): ' + ((j.error && j.error.message) || 'coba lagi beberapa saat'));
+  if (j.stop_reason === 'refusal') throw new Error('AI tidak dapat menulis berita dari data ini. Periksa kembali isi dokumentasi.');
+  if (j.stop_reason === 'max_tokens') throw new Error('Jawaban AI terpotong. Persingkat deskripsi lalu coba lagi.');
+  const txt = (j.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  let out;
+  try { out = JSON.parse(txt); } catch (e) { throw new Error('Jawaban AI tidak dapat dibaca. Silakan coba lagi.'); }
+  return Object.assign(out, { engine: 'ai', model: j.model || KONFIG.AI_MODEL, generatedAt: new Date().toISOString(), generatedBy: u.name });
+}
+
+/** Simpan naskah berita (HTML siap tempel + PDF) ke folder kegiatan di Drive dokumentasi. */
+function apiSimpanBerita(token, dcmId, html) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  if (String(html || '').length > 1500000) throw new Error('Naskah terlalu besar.');
+  const d = findById_('documentation', dcmId);
+  if (!d) throw new Error('Dokumentasi tidak ditemukan.');
+  const folder = subFolder_(dcmFolder_({ folderId: d.driveFolderId, title: d.title, date: d.date }), 'Publikasi Website');
+  const name = ('Berita — ' + ((d.news && d.news.judul) || d.title)).replace(/[\\/:*?"<>|#%]+/g, ' ').slice(0, 110);
+  const doc = '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>' + name.replace(/</g, '&lt;') + '</title></head><body>' + String(html) + '</body></html>';
+  const fHtml = folder.createFile(Utilities.newBlob(doc, 'text/html', name + '.html'));
+  const fPdf = folder.createFile(Utilities.newBlob(doc, 'text/html', name + '.html').getAs('application/pdf').setName(name + '.pdf'));
+  [fHtml, fPdf].forEach(function (f) { try { f.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ } });
+  return { folderUrl: folder.getUrl(), html: { id: fHtml.getId(), url: fHtml.getUrl() }, pdf: { id: fPdf.getId(), url: fPdf.getUrl() }, savedBy: u.name, savedAt: new Date().toISOString() };
 }
 
 /* ------------------------------------------- Tanda Tangan Elektronik (TTE) */
