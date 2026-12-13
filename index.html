@@ -471,7 +471,7 @@ const RSTAT = {
 const ASTAT = {terjadwal:{label:'Terjadwal', tone:'blue'}, selesai:{label:'Selesai', tone:'green'}, dibatalkan:{label:'Dibatalkan', tone:'gray'}};
 const DSTAT = {menunggu:{label:'Menunggu TTD', tone:'amber'}, ditandatangani:{label:'Sudah Ditandatangani', tone:'green'}, dikembalikan:{label:'Dikembalikan', tone:'red'}, diambil:{label:'Sudah Diambil', tone:'gray'}};
 const PUBLIC_LABELS = ['Mengajar','Rapat Pimpinan','Meeting Biro','Rapat Koordinasi','Tugas Luar Kampus','Dinas Luar Kota','Menerima Tamu','Kegiatan Kemahasiswaan','Bimbingan Mahasiswa','Ujian / Sidang','Acara Seremonial','Tidak di Kantor'];
-const DOC_TYPES = ['Surat Keputusan (SK)','Proposal Kegiatan','Surat Rekomendasi','Surat Undangan / Balasan','Laporan Kegiatan','Berita Acara','MoU / PKS','Lainnya'];
+const DOC_TYPES = ['Surat Keputusan (SK)','Sertifikat / Piagam','Proposal Kegiatan','Surat Rekomendasi','Surat Undangan / Balasan','Laporan Kegiatan','Berita Acara','MoU / PKS','Lainnya'];
 
 /* ---------- Ikon ---------- */
 const IC = {
@@ -583,6 +583,9 @@ const Api = {
       DB.data = raw ? JSON.parse(raw) : seed();
       if (raw && !DB.data.inbox){ DB.data.inbox = inboxSamples(); persistLocal(); }
       if (raw && !DB.data.signatures){ DB.data.signatures = sigSamples(DB.data.documents||[]); persistLocal(); }
+      { const w = DB.data.users.find(u => u.id === 'usr_warek');
+        if (raw && w && !w.signName){ w.signName = WR_SIGN_DEFAULT; DB.data.signatures.forEach(x => { if (x.signerName === 'Dr. Mury Kuswari'){ x.signerName = WR_SIGN_DEFAULT; x.actorName = x.actorName || WR_SIGN_DEFAULT; x.actorRole = x.actorRole || 'warek'; x.seal = ''; } }); persistLocal(); }
+        if (raw && !DB.data.inbox.some(m => m.kind === 'ttd') && !DB.data.settings._ttdSeeded){ DB.data.inbox.push(inboxTtdSample()); DB.data.settings._ttdSeeded = true; persistLocal(); } }
       COLS.forEach(c => DB.data[c] = DB.data[c] || []);
       const wr = DB.data.users.find(u => u.id === 'usr_warek');
       if (raw && wr && wr.name === 'Wakil Rektor Bidang Kemahasiswaan') { wr.name = 'Dr. Mury Kuswari'; wr.greet = 'Pak Dr. Mury Kuswari'; if (DB.data.settings) DB.data.settings.warekName = 'Dr. Mury Kuswari'; persistLocal(); }
@@ -651,15 +654,17 @@ const Api = {
       S().signatures.push(r.sig); return r;
     }
     const u = S().users.find(x=>x.id===me().id);
+    if (!(u.role === 'warek' || (u.role === 'admin' && tteDelegated()))) throw new Error('Anda tidak berwenang membubuhkan tanda tangan elektronik.');
     if (!u || u.passHash !== h) throw new Error('Kata sandi salah. Tanda tangan dibatalkan.');
+    const wr = warekUser();
     const d = S().documents.find(x=>x.id===docId); if (!d || d.status!=='menunggu') throw new Error('Berkas ini tidak dalam status menunggu tanda tangan.');
     const files = [];
     for (const f of (d.files||[])) if (f.url && f.url.startsWith('data:')) files.push({name:f.name, hash: await dataUrlHash(f.url)});
     const now = nowISO();
-    const sig = {id:uid('tte'), code:newTteCode(), docId:d.id, docTitle:d.title, docType:d.type, docFrom:d.from, docNo:String(docNo||'').slice(0,80), signerName:u.name, signerTitle:u.jabatan||'Wakil Rektor Bidang Kemahasiswaan', signedAt:now, files, status:'valid', createdAt:now};
+    const sig = {id:uid('tte'), code:newTteCode(), docId:d.id, docTitle:d.title, docType:d.type, docFrom:d.from, docNo:String(docNo||'').slice(0,80), signerName:warekSignName(), signerTitle:wr.jabatan||'Wakil Rektor Bidang Kemahasiswaan', actorName:u.name, actorRole:u.role, signedAt:now, files, status:'valid', createdAt:now};
     sig.seal = await demoSeal(sig);
     S().signatures.push(sig);
-    Object.assign(d, {status:'ditandatangani', signedAt:now, signedBy:u.name, tteId:sig.id, tteCode:sig.code, docNo:sig.docNo, updatedAt:now});
+    Object.assign(d, {status:'ditandatangani', signedAt:now, signedBy:u.role==='admin' ? `${u.name} (a.n. ${sig.signerName})` : sig.signerName, tteId:sig.id, tteCode:sig.code, docNo:sig.docNo, updatedAt:now});
     persistLocal(); return {doc:d, sig};
   },
   async verifyTte(code){
@@ -669,6 +674,13 @@ const Api = {
     const s = (S() && S().signatures || []).find(x=>x.code===code); if (!s) return {found:false};
     const sealOk = s.seal === await demoSeal(s);
     const {seal, docId, id, ...pub} = s; return {found:true, sealOk, ...pub};
+  },
+  async tteFiles(s){
+    const png = await ttePngDataUrl(s), qr = await qrPngDataUrl(verifyUrl(s.code), 300);
+    const html = `<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif}${TTE_CSS}</style></head><body>${sheetHtml(s, qr)}</body></html>`;
+    const pdf = await gs('apiSavePdf', DB.token, `Lembar Pengesahan ${s.code}`, html);
+    const up = await gs('apiUpload', DB.token, `QR-TTE ${s.code}.png`, 'image/png', png.split(',')[1]);
+    return [{id:pdf.id, name:pdf.name, url:pdf.url}, {id:up.id, name:`QR-TTE ${s.code}.png`, url:up.url}];
   },
   async revokeTte(id, reason){
     if (SERVER){ const r = await gs('apiRevokeTte', DB.token, id, reason); const i = S().signatures.findIndex(x=>x.id===id); if (i>=0) S().signatures[i] = r; return r; }
@@ -719,7 +731,7 @@ function seed(){
   const wd = n => { let x = new Date(T), c = 0, step = n >= 0 ? 1 : -1; if (n===0){ while([0,6].includes(x.getDay())) x = addDays(x,1); return iso(x);} while(c !== n){ x = addDays(x, step); if (![0,6].includes(x.getDay())) c += step; } return iso(x); };
   const H = 'b6a3'; // placeholder, diganti hash asli di seedPasswords()
   const users = [
-    {id:'usr_warek', role:'warek', name:'Dr. Mury Kuswari', greet:'Pak Dr. Mury Kuswari', email:'warek.kemahasiswaan@esaunggul.ac.id', phone:'0812-0000-0001', unit:'Rektorat Universitas Esa Unggul', jabatan:'Wakil Rektor Bidang Kemahasiswaan', identityNo:'', pw:'warek123'},
+    {id:'usr_warek', role:'warek', name:'Dr. Mury Kuswari', greet:'Pak Dr. Mury Kuswari', signName:'Dr. Mury Kuswari, S.Pd., M.Si', email:'warek.kemahasiswaan@esaunggul.ac.id', phone:'0812-0000-0001', unit:'Rektorat Universitas Esa Unggul', jabatan:'Wakil Rektor Bidang Kemahasiswaan', identityNo:'', pw:'warek123'},
     {id:'usr_admin', role:'admin', name:'Sekretariat Wakil Rektor', greet:'', email:'admin.rektorat@esaunggul.ac.id', phone:'0812-0000-0002', unit:'Biro Rektorat', jabatan:'Admin Rektorat', identityNo:'', pw:'admin123'},
     {id:'usr_dosen', role:'dosen', name:'Dr. Budi Santoso, M.Kom.', email:'dosen@esaunggul.ac.id', phone:'0813-1111-2222', unit:'Fakultas Ilmu Komputer', jabatan:'Dosen Pembina UKM Robotika', identityNo:'0312048801', pw:'dosen123'},
     {id:'usr_mhs', role:'mahasiswa', name:'Rina Amelia Putri', email:'rina.amelia@student.esaunggul.ac.id', phone:'0857-3333-4444', unit:'S1 Manajemen — Fakultas Ekonomi & Bisnis', jabatan:'Ketua BEM Universitas', identityNo:'20230110045', pw:'mhs123'},
@@ -795,7 +807,7 @@ function seed(){
     {id:uid('ntf'), userId:'usr_ext', text:'Pengajuan "Penjajakan kerja sama program magang bersertifikat" disetujui. Undangan kalender telah dikirim.', at:new Date(Date.now()-60*36e5).toISOString(), read:false, ref:requests[3].id},
     {id:uid('ntf'), userId:'usr_mhs2', text:'Pengajuan "Pengesahan proposal Festival Komunikasi 2027" perlu revisi.', at:new Date(Date.now()-44*36e5).toISOString(), read:false, ref:requests[4].id}
   ];
-  return {users, slots, agenda, requests, documents, documentation, notifications, outbox:[], inbox:inboxSamples(), signatures:sigSamples(documents), settings:{warekName:'Dr. Mury Kuswari', warekEmail:'warek.kemahasiswaan@esaunggul.ac.id', office:'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk', serviceHours:'Senin–Jumat, 09.00–16.00 WIB', minNoticeDays:1, _needPw:true}};
+  return {users, slots, agenda, requests, documents, documentation, notifications, outbox:[], inbox:[...inboxSamples(), inboxTtdSample()], signatures:sigSamples(documents), settings:{warekName:'Dr. Mury Kuswari', warekEmail:'warek.kemahasiswaan@esaunggul.ac.id', office:'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk', serviceHours:'Senin–Jumat, 09.00–16.00 WIB', minNoticeDays:1, _needPw:true, _ttdSeeded:true, tteDelegate:true}};
 }
 async function seedPasswords(){
   if (SERVER || !settings()._needPw) return;
@@ -824,7 +836,7 @@ const NAV = {
     {id:'agenda', label:'Daftar Agenda', icon:'list'},
     {sec:'Layanan'},
     {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
-    {id:'inbox', label:'Undangan Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
+    {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
     {id:'slots', label:'Slot Ketersediaan', icon:'grid'},
     {id:'documents', label:'Berkas & Tanda Tangan', icon:'pen', count:()=>S().documents.filter(d=>d.status==='menunggu').length},
     {id:'documentation', label:'Dokumentasi Kegiatan', icon:'camera'},
@@ -847,7 +859,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
+const TITLES = {home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -904,7 +916,7 @@ function myNotifs(){
     const out = [];
     S().requests.filter(r => r.status==='menunggu' && isAdmin()).forEach(r => out.push({id:'s'+r.id, text:`Pengajuan baru dari ${r.applicant.name}: "${r.title}"`, at:r.createdAt, ref:r.id, kind:'req'}));
     S().requests.filter(r => r.status==='pertimbangan').forEach(r => out.push({id:'p'+r.id, text:`Menunggu keputusan Wakil Rektor: "${r.title}"`, at:r.updatedAt||r.createdAt, ref:r.id, kind:'req'}));
-    S().inbox.filter(m => m.status==='baru').forEach(m => out.push({id:'m'+m.id, text:`Undangan email dari ${m.fromName||m.from}: "${m.subject}"`, at:m.receivedAt, ref:m.id, kind:'inbox'}));
+    S().inbox.filter(m => m.status==='baru').forEach(m => out.push({id:'m'+m.id, text:`${m.kind==='ttd'?'Permintaan TTD':'Undangan'} via email dari ${m.fromName||m.from}: "${m.subject}"`, at:m.receivedAt, ref:m.id, kind:'inbox'}));
     S().documents.filter(d => d.status==='menunggu' && d.deadline && d.deadline <= todayS()).forEach(d => out.push({id:'d'+d.id, text:`Berkas jatuh tempo: ${d.title}`, at:d.createdAt, ref:d.id, kind:'doc'}));
     const seen = settings()['seen_'+me().id] || [];
     return out.map(n => ({...n, read: seen.includes(n.id)})).sort((a,b)=>b.at.localeCompare(a.at));
@@ -1093,8 +1105,8 @@ function homeStaff(){
   const byCat = Object.keys(CATS).map(k => [k, activeAgenda().filter(a => a.category===k && a.date.startsWith(monthPrefix)).length]);
   const maxCat = Math.max(1, ...byCat.map(x=>x[1]));
   const summary = isWarek()
-    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.${inbNew.length ? ` Ada <b>${inbNew.length} undangan baru</b> dari email yang menunggu validasi.` : ''}`
-    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} undangan email</b> perlu divalidasi.` : ''}`;
+    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.${inbNew.length ? ` Ada <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) yang menunggu tindakan.` : ''}`
+    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) perlu ditindaklanjuti.` : ''}`;
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
     <div class="acts">${isAdmin()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
@@ -1116,8 +1128,8 @@ function homeStaff(){
         ${pendingWR.length ? pendingWR.map(r => reqMini(r)).join('') : emptyBox('checkc','Semua sudah diputuskan','Pengajuan yang diteruskan admin akan tampil di sini.')}</div></div>`
       : `<div class="card"><div class="card-h"><h3>Antrian Verifikasi</h3><span class="badge tone-orange">${pendingAdm.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('requests')">Kelola</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${pendingAdm.length ? pendingAdm.slice(0,5).map(r => reqMini(r)).join('') : emptyBox('checkc','Antrian kosong','Tidak ada pengajuan baru.')}</div></div>`}
-      <div class="card"><div class="card-h"><h3>Undangan dari Email</h3><span class="badge tone-${inbNew.length?'orange':'gray'}">${inbNew.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('inbox')">Validasi</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
-        ${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${ic('cal')}${m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>
+      <div class="card"><div class="card-h"><h3>Email Masuk: Undangan & TTD</h3><span class="badge tone-${inbNew.length?'orange':'gray'}">${inbNew.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('inbox')">Validasi</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+        ${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${m.kind==='ttd' ? ic('pen')+'Permintaan TTD · '+(m.attachments||[]).length+' berkas' : ic('cal')+(m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca')}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>
       <div class="card"><div class="card-h"><h3>Berkas Menunggu Tanda Tangan</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('documents')">Lihat</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${docsWait.length ? docsWait.slice(0,5).map(d => `<div class="li clickable" onclick="docDetail('${d.id}')"><div class="kpi" style="padding:0"><div class="ic tone-amber" style="width:34px;height:34px">${ic('file')}</div></div><div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${esc(d.from)}</span><span>${ic('clock')}${d.deadline? (d.deadline<t?'<b style="color:var(--red)">Lewat '+relDay(d.deadline)+'</b>': d.deadline===t?'<b style="color:var(--orange)">Hari ini</b>':relDay(d.deadline)):'Tanpa tenggat'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada berkas tertunda','Semua berkas sudah ditandatangani.')}</div></div>
       ${isAdmin() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
@@ -1323,7 +1335,7 @@ function agendaForm(id, preset={}){
       <div class="field"><label>Agenda / keperluan rapat</label><textarea class="input" name="description" placeholder="Pokok bahasan, tujuan, keputusan yang diharapkan…">${esc(a.description)}</textarea></div>
       <div class="field"><label>Kebutuhan & persiapan</label><textarea class="input" name="prep" placeholder="Satu kebutuhan per baris, mis.&#10;Naskah sambutan&#10;Berkas SK untuk ditandatangani">${esc((a.prep||[]).map(p=>p.text).join('\n'))}</textarea><span class="hint">Akan menjadi daftar periksa (checklist) di detail agenda.</span></div>
       ${SERVER ? `<label class="check"><input type="checkbox" name="sync" ${!id || a.calendarEventId ? 'checked':''}>Sinkronkan ke Google Calendar Wakil Rektor</label>` : ''}
-      ${preset.inboxId ? `<input type="hidden" name="inboxId" value="${esc(preset.inboxId)}"><label class="check"><input type="checkbox" name="replyInviter">Kirim email konfirmasi kehadiran ke pengundang (${esc(preset.inviterEmail||'')})</label>` : ''}
+      ${preset.inboxId ? `<input type="hidden" name="inboxId" value="${esc(preset.inboxId)}"><label class="check"><input type="checkbox" name="replyInviter">Balas pengundang dengan surat konfirmasi kehadiran (formal) ke ${esc(preset.inviterEmail||'')}</label>` : ''}
     </form>`,
     foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bAg" onclick="saveAgenda('${id||''}')">${ic('check')}Simpan Agenda</button>`});
   agConflict(id);
@@ -1354,10 +1366,8 @@ async function saveAgenda(id){
     await Api.save('agenda', a);
     if (inb){
       await Api.save('inbox', {...inb, status:'diterima', agendaId:a.id, decidedBy:me().name, decidedAt:nowISO()});
-      let rec = null;
-      if (f.replyInviter){ try { rec = await Api.notify({to:inb.from, relatedId:inb.id, subject:`Re: ${inb.subject}`, html:emailTpl({heading:'Konfirmasi Kehadiran', tone:'#15925F', intro:`Yth. ${inb.fromName||'Bapak/Ibu'}, terima kasih atas undangannya. Dengan ini kami konfirmasikan bahwa ${settings().warekName||'Wakil Rektor Bidang Kemahasiswaan'}, Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul, telah menjadwalkan kegiatan berikut.`, rows:[['Kegiatan',a.title],['Waktu',`${fmtD(a.date)}, ${timeStr(a)}`],['Tempat',a.location],['Tautan',a.link]]})}); } catch(e){ toast('Agenda tersimpan, tetapi email konfirmasi gagal: '+errMsg(e),'warn'); } }
       closeModal(); render(); toast('Undangan divalidasi dan masuk ke agenda.');
-      if (rec && !SERVER) mailResultModal({...rec});
+      if (f.replyInviter) replyComposer(inb.id, 'hadir', {agenda:a});
       return;
     }
     closeModal(); render(); toast(id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
@@ -1429,6 +1439,7 @@ function mailResultModal(rec, extra=''){
 function htmlToText(h){ const d = document.createElement('div'); d.innerHTML = h.replace(/<\/(tr|p|h1|div)>/g,'\n').replace(/<\/td><td/g,': </td><td'); return d.textContent.replace(/\n\s*\n+/g,'\n\n').trim(); }
 
 /* ---- Undangan dari Email (kotak masuk WR) ---- */
+const INB_STAT_TTD = {baru:{label:'Perlu TTD', tone:'orange'}, diterima:{label:'Diproses', tone:'green'}, diabaikan:{label:'Dikembalikan', tone:'gray'}};
 const INB_STAT = {baru:{label:'Perlu validasi', tone:'orange'}, diterima:{label:'Masuk agenda', tone:'green'}, diabaikan:{label:'Diabaikan', tone:'gray'}};
 const INB_EMAIL = 'mury@esaunggul.ac.id';
 function inboxSamples(){
@@ -1464,7 +1475,8 @@ const INB_SIM = [
 async function simulateInbox(){
   const T = new Date(); T.setHours(0,0,0,0); const n = k => iso(addDays(T,k));
   const used = new Set(S().inbox.map(m => m.subject));
-  const pick = INB_SIM.map(f => f(n)).find(x => !used.has(x.subject)) || INB_SIM[0](n);
+  const pool = [INB_TTD_SIM(n), ...INB_SIM.map(f => f(n))].map(x => x.kind==='ttd' ? withDemoFiles(x) : x);
+  const pick = pool.find(x => !used.has(x.subject)) || INB_SIM[0](n);
   const id = uid('inb');
   await Api.save('inbox', {...pick, id, messageId:id, threadId:'', receivedAt:nowISO(), createdAt:nowISO(), status:'baru'});
   st.inbTab = 'baru'; render(); toast('Email undangan baru masuk (simulasi).');
@@ -1484,12 +1496,12 @@ function inbConflict(m){
   return conflictsOf({date:x.date, start:x.start, end:x.end || x.start});
 }
 VIEWS.inbox = () => {
-  const tabs = [['baru','Perlu Validasi'], ['diterima','Masuk Agenda'], ['diabaikan','Diabaikan'], ['semua','Semua']];
+  const tabs = [['baru','Perlu Validasi'], ['diterima','Diproses'], ['diabaikan','Diabaikan'], ['semua','Semua']];
   const cur = st.inbTab || 'baru';
   const list = S().inbox.filter(m => cur==='semua' || m.status===cur).sort((a,b) => b.receivedAt.localeCompare(a.receivedAt));
   const info = SERVER
-    ? `<div class="alert info">${ic('mail')}<div>Email undangan yang masuk ke <b>${INB_EMAIL}</b> dipindai otomatis setiap 15 menit. Tanggal, jam, tempat, dan tautan rapat dibaca otomatis — <b>periksa kembali</b> sebelum memvalidasi. Undangan baru masuk agenda setelah divalidasi oleh admin atau Wakil Rektor.</div></div>`
-    : `<div class="alert info">${ic('mail')}<div><b>Mode Demo.</b> Setelah dipasang di Google (lihat PANDUAN, bagian <i>Undangan dari Email</i>), email undangan yang masuk ke <b>${INB_EMAIL}</b> akan muncul di sini otomatis setiap 15 menit. Coba tombol <b>Simulasikan email masuk</b> untuk melihat alurnya.</div></div>`;
+    ? `<div class="alert info">${ic('mail')}<div>Email <b>undangan</b> dan <b>permintaan tanda tangan</b> yang masuk ke <b>${INB_EMAIL}</b> dipindai otomatis setiap 5 menit. Tanggal, jam, tempat, dan tautan rapat dibaca otomatis — <b>periksa kembali</b> sebelum memvalidasi. Undangan baru masuk agenda setelah divalidasi oleh admin atau Wakil Rektor.</div></div>`
+    : `<div class="alert info">${ic('mail')}<div><b>Mode Demo.</b> Setelah dipasang di Google (lihat PANDUAN, bagian <i>Undangan dari Email</i>), email undangan dan permintaan tanda tangan yang masuk ke <b>${INB_EMAIL}</b> akan muncul di sini otomatis setiap 5 menit. Coba tombol <b>Simulasikan email masuk</b> untuk melihat alurnya.</div></div>`;
   return `${info}
   <div class="tabs">${tabs.map(([k,l]) => `<button class="${cur===k?'on':''}" onclick="st.inbTab='${k}';render()">${l} <span class="n">${k==='semua'?S().inbox.length:S().inbox.filter(m=>m.status===k).length}</span></button>`).join('')}</div>
   <div class="toolbar"><div class="grow"></div>${SERVER ? '' : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
@@ -1502,15 +1514,19 @@ function inbCard(m){
   const incomplete = !x.date || !x.start;
   return `<div class="inb-card">
     <div class="row wrap" style="gap:8px">${avatar(m.fromName||m.from,'sm')}<div class="grow" style="min-width:0"><div class="t1" style="font-weight:700">${esc(m.fromName||m.from)}</div><div class="xs muted">${esc(m.from)} · diterima ${fmtDT(m.receivedAt)}</div></div>
-      ${badge(m.status, INB_STAT)}${m.status==='baru' ? (incomplete ? '<span class="badge tone-amber">Perlu dicek</span>' : `<span class="badge tone-blue">${m.source==='ics'?'Undangan kalender':'Terbaca otomatis'}</span>`) : ''}</div>
+      ${badge(m.status, m.kind==='ttd'?INB_STAT_TTD:INB_STAT)}${m.kind==='ttd' ? '<span class="badge tone-purple">Permintaan TTD</span>' : m.status==='baru' ? (incomplete ? '<span class="badge tone-amber">Perlu dicek</span>' : `<span class="badge tone-blue">${m.source==='ics'?'Undangan kalender':'Terbaca otomatis'}</span>`) : ''}</div>
     <div style="margin-top:10px;font-weight:700;font-size:15px">${esc(x.title || m.subject)}</div>
     <div class="xs muted">Subjek: ${esc(m.subject)}</div>
-    ${inbChips(m)}
-    ${conf.length ? `<div class="alert warn" style="margin:0 0 10px">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>`${esc(a.title)} (${a.start}–${a.end})`).join('; ')}</div></div>` : ''}
+    ${m.kind==='ttd' ? `<div class="chips"><span>${ic('file')}${(m.attachments||[]).length} berkas untuk ditandatangani</span>${(m.attachments||[]).slice(0,3).map(a=>`<span class="xs muted">${esc(a.name)}</span>`).join('')}${(m.attachments||[]).length>3?`<span class="xs muted">+${m.attachments.length-3} lainnya</span>`:''}</div>` : inbChips(m)}
+    ${m.reply ? `<div style="margin:-2px 0 10px">${replyStatusHtml(m)}</div>` : ''}
+    ${conf.length && m.kind!=='ttd' ? `<div class="alert warn" style="margin:0 0 10px">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>`${esc(a.title)} (${a.start}–${a.end})`).join('; ')}</div></div>` : ''}
     ${m.status==='diabaikan' && m.note ? `<div class="small muted" style="margin-bottom:8px">Catatan: ${esc(m.note)} — ${esc(m.decidedBy||'')}</div>` : ''}
     <div class="row wrap" style="gap:8px">
       <button class="btn btn-sm btn-ghost" onclick="inboxDetail('${m.id}')">${ic('eye')}Lihat email</button>
-      ${m.status==='baru' ? `<button class="btn btn-sm btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><button class="btn btn-sm btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>` : ''}
+      ${m.status==='baru' && m.kind==='ttd' ? `<button class="btn btn-sm btn-ghost" onclick="replyComposer('${m.id}','ttd-kembali')">${ic('undo')}Kembalikan</button>${canTte() ? `<button class="btn btn-sm btn-success" onclick="inboxSign('${m.id}')">${ic('pen')}Tanda Tangani & Balas</button>` : ''}` : ''}
+      ${m.status==='baru' && m.kind!=='ttd' ? `<button class="btn btn-sm btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><button class="btn btn-sm btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>` : ''}
+      ${m.kind==='ttd' && m.status==='diterima' ? inbDocsHtml(m) : ''}
+      ${m.status!=='baru' && (!m.reply || m.reply.status==='gagal') ? `<button class="btn btn-sm btn-ghost" onclick="replyFor('${m.id}')">${ic('send')}Balas</button>` : ''}
       ${m.status==='diabaikan' ? `<button class="btn btn-sm btn-ghost" onclick="inboxRestore('${m.id}')">${ic('undo')}Kembalikan</button>` : ''}
       ${ag ? `<button class="btn btn-sm btn-ghost" onclick="agendaDetail('${ag.id}')">${ic('cal')}Buka agenda</button><span class="xs muted">divalidasi ${esc(m.decidedBy||'')}</span>` : ''}
     </div></div>`;
@@ -1520,7 +1536,7 @@ function inboxDetail(id){
   const x = m.detected || {};
   const gm = SERVER && m.threadId ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.threadId)}` : '';
   modal({drawer:true, title:esc(m.subject), sub:`${esc(m.fromName||m.from)} · ${fmtDT(m.receivedAt)}`, body:`
-    <div class="row wrap" style="margin-bottom:14px">${badge(m.status, INB_STAT)}<span class="badge tone-gray">Sumber: ${m.source==='ics'?'undangan kalender (.ics)':'isi email'}</span></div>
+    <div class="row wrap" style="margin-bottom:14px">${badge(m.status, m.kind==='ttd'?INB_STAT_TTD:INB_STAT)}<span class="badge tone-gray">Sumber: ${m.source==='ics'?'undangan kalender (.ics)':'isi email'}</span></div>
     <div class="sec"><h4>Data yang terbaca otomatis</h4><dl class="dl">
       <dt>Kegiatan</dt><dd>${esc(x.title||'-')}</dd>
       <dt>Tanggal</dt><dd>${x.date?fmtD(x.date):'<span style="color:var(--orange)">Belum terbaca — isi manual saat validasi</span>'}</dd>
@@ -1531,8 +1547,10 @@ function inboxDetail(id){
     </dl></div>
     <div class="sec"><h4>Isi email</h4><div class="mailbody">${esc(m.body||'(kosong)')}</div></div>
     ${(m.attachments||[]).length ? `<div class="sec"><h4>Lampiran</h4>${filesList(m.attachments)}</div>` : ''}
+    ${m.reply ? `<div class="sec"><h4>Balasan</h4><div style="margin-bottom:8px">${replyStatusHtml(m)} <span class="xs muted">oleh ${esc(m.reply.queuedBy||'')}</span></div><div class="mailbody">${esc(m.reply.body)}</div></div>` : ''}
     ${gm ? `<div class="sec"><a class="btn btn-ghost btn-sm" href="${gm}" target="_blank" rel="noopener">${ic('ext')}Buka di Gmail</a></div>` : ''}`,
-    foot: m.status==='baru' ? `<button class="btn btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>`
+    foot: m.status==='baru' && m.kind==='ttd' ? `<button class="btn btn-ghost" onclick="replyComposer('${m.id}','ttd-kembali')">${ic('undo')}Kembalikan</button><span style="flex:1"></span>${canTte()?`<button class="btn btn-success" onclick="inboxSign('${m.id}')">${ic('pen')}Tanda Tangani & Balas</button>`:''}`
+      : m.status==='baru' ? `<button class="btn btn-ghost" onclick="inboxIgnore('${m.id}')">${ic('x')}Abaikan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="inboxAccept('${m.id}')">${ic('calplus')}Validasi & Jadwalkan</button>`
       : `<span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
 }
 function inboxAccept(id){
@@ -1747,11 +1765,11 @@ VIEWS.documents = () => {
   const list = S().documents.filter(d => st.docTab==='semua' || d.status===st.docTab).sort((a,b)=>(a.deadline||'9').localeCompare(b.deadline||'9'));
   const t = todayS();
   return `<div class="tabs">${tabs.map(([k,l]) => `<button class="${st.docTab===k?'on':''}" onclick="st.docTab='${k}';render()">${l} <span class="n">${k==='semua'?S().documents.length:S().documents.filter(d=>d.status===k).length}</span></button>`).join('')}</div>
-  <div class="toolbar"><span class="small muted">Berkas yang memerlukan tanda tangan / pengesahan Wakil Rektor. Wakil Rektor dapat menandatangani secara elektronik (QR berlogo Esa Unggul).</span><div class="grow"></div><button class="btn btn-ghost" onclick="openVerify('')">${ic('shield')}Cek Keabsahan TTE</button>${isAdmin()?`<button class="btn btn-primary" onclick="docForm()">${ic('plus')}Tambah Berkas</button>`:''}</div>
+  <div class="toolbar"><span class="small muted">Berkas yang memerlukan tanda tangan / pengesahan Wakil Rektor. Wakil Rektor dapat menandatangani secara elektronik (QR berlogo Esa Unggul).</span><div class="grow"></div><button class="btn btn-ghost" onclick="openVerify('')">${ic('shield')}Cek Keabsahan TTE</button>${canTte() && S().documents.filter(d=>d.status==='menunggu').length>1 ? `<button class="btn btn-ghost" onclick="bulkTte()">${ic('pen')}Tanda Tangani Massal</button>` : ''}${isAdmin()?`<button class="btn btn-primary" onclick="docForm()">${ic('plus')}Tambah Berkas</button>`:''}</div>
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Berkas</th><th>Jenis</th><th>Asal</th><th>Tenggat</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(d => `<tr onclick="docDetail('${d.id}')"><td><div class="t1">${esc(d.title)}</div><div class="t2">${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas</span> ':''}${(d.files||[]).length} lampiran</div></td><td class="small">${esc(d.type)}</td><td class="small">${esc(d.from)}</td>
     <td class="small">${d.deadline ? (d.status==='menunggu' && d.deadline < t ? `<b style="color:var(--red)">${fmtD(d.deadline,{short:true})}</b>` : d.status==='menunggu' && d.deadline===t ? `<b style="color:var(--orange)">Hari ini</b>` : fmtD(d.deadline,{short:true})) : '-'}</td>
-    <td>${badge(d.status, DSTAT)}</td><td onclick="event.stopPropagation()">${d.status==='menunggu' && isWarek() ? `<button class="btn btn-sm btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : d.status==='menunggu' && isAdmin() ? `<button class="btn btn-sm btn-ghost" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>` : d.tteCode ? `<span class="badge tone-${(S().signatures.find(x=>x.id===d.tteId)||{}).status==='dicabut'?'red':'blue'}" title="${esc(d.tteCode)}">${ic('shield')} TTE</span>` : ''}</td></tr>`).join('')}</tbody></table>`
+    <td>${badge(d.status, DSTAT)}</td><td onclick="event.stopPropagation()">${d.status==='menunggu' && canTte() ? `<button class="btn btn-sm btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : d.status==='menunggu' && isAdmin() ? `<button class="btn btn-sm btn-ghost" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>` : d.tteCode ? `<span class="badge tone-${(S().signatures.find(x=>x.id===d.tteId)||{}).status==='dicabut'?'red':'blue'}" title="${esc(d.tteCode)}">${ic('shield')} TTE</span>` : ''}</td></tr>`).join('')}</tbody></table>`
   : emptyBox('pen','Tidak ada berkas', st.docTab==='menunggu' ? 'Semua berkas sudah ditandatangani.' : 'Belum ada berkas pada status ini.')}</div></div>`;
 };
 function docDetail(id){
@@ -1760,7 +1778,7 @@ function docDetail(id){
     <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
     ${tteSection(d)}
     <div class="sec" style="margin-top:18px"><h4>Lampiran</h4>${(d.files||[]).length?filesList(d.files):'<div class="small muted">Berkas fisik / tanpa lampiran digital.</div>'}</div>`,
-    foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isAdmin()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${isWarek() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
+    foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isAdmin()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
       : d.status==='ditandatangani' && isAdmin() ? `<span style="flex:1"></span><button class="btn btn-ghost" onclick="pickedDoc('${d.id}')">${ic('check')}Tandai Sudah Diambil</button>` : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
 }
 async function signDoc(id){
@@ -1788,14 +1806,21 @@ function docForm(id){
     <div class="f2"><div class="field"><label>Jenis</label><select class="input" name="type">${DOC_TYPES.map(t=>`<option ${d.type===t?'selected':''}>${t}</option>`).join('')}</select></div><div class="field"><label>Asal berkas <span class="req">*</span></label><input class="input" name="from" value="${esc(d.from)}" placeholder="Unit / organisasi pengirim"></div></div>
     <div class="f2"><div class="field"><label>Tenggat</label><input class="input" type="date" name="deadline" value="${d.deadline||''}"></div><div class="field"><label>Prioritas</label><select class="input" name="priority"><option value="normal">Normal</option><option value="tinggi" ${d.priority==='tinggi'?'selected':''}>Tinggi</option></select></div></div>
     <div class="field"><label>Catatan</label><textarea class="input" name="note" style="min-height:60px">${esc(d.note)}</textarea></div>
-    <div class="field"><span class="lbl">Lampiran</span><div class="dz" onclick="addTmpFiles('docFiles')">${ic('upload')}<div class="small">Klik untuk mengunggah berkas (PDF, DOCX, gambar)</div></div><div id="docFiles">${tmpFilesHtml('docFiles')}</div></div>
-  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bDoc" onclick="saveDoc('${id||''}')">Simpan</button>`});
+    <div class="field"><span class="lbl">Lampiran</span><div class="dz" onclick="addTmpFiles('docFiles')">${ic('upload')}<div class="small">Klik untuk mengunggah berkas (PDF, DOCX, gambar) — boleh banyak sekaligus</div></div><div id="docFiles">${tmpFilesHtml('docFiles')}</div></div>
+    ${id ? '' : `<label class="check"><input type="checkbox" name="perFile">Satu berkas = satu dokumen dengan QR TTE sendiri (untuk sertifikat / piagam peserta)</label>`}
+  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn ${canTte()?'btn-ghost':'btn-primary'}" id="bDoc" onclick="saveDoc('${id||''}')">Simpan</button>${canTte() && (!id || d.status==='menunggu') ? `<button class="btn btn-success" id="bDocS" onclick="saveDoc('${id||''}', true)">${ic('pen')}Simpan & Tanda Tangani</button>` : ''}`});
 }
-async function saveDoc(id){
+async function saveDoc(id, sign){
   const f = formData('fDoc'); const errs = {}; if (!f.title) errs.title='Wajib diisi.'; if (!f.from) errs.from='Wajib diisi.'; if (!markErr('fDoc', errs)) return;
-  await busy('#bDoc', async () => { const old = id ? S().documents.find(x=>x.id===id) : null;
-    await Api.save('documents', Object.assign(old?{...old}:{id:uid('doc'), status:'menunggu', createdAt:nowISO()}, {title:f.title, type:f.type, from:f.from, deadline:f.deadline, priority:f.priority, note:f.note, files:st.tmpFiles}));
-    closeModal(); render(); toast('Berkas disimpan.'); });
+  if (f.perFile && (st.tmpFiles||[]).length < 2) { toast('Unggah minimal dua berkas untuk mode satu berkas = satu dokumen.', 'warn'); return; }
+  await busy(sign ? '#bDocS' : '#bDoc', async () => { const old = id ? S().documents.find(x=>x.id===id) : null;
+    const fields = {type:f.type, from:f.from, deadline:f.deadline, priority:f.priority, note:f.note};
+    const list = !old && f.perFile ? st.tmpFiles.map(file => ({id:uid('doc'), status:'menunggu', createdAt:nowISO(), ...fields, title:`${f.title} — ${file.name.replace(/\.[^.]+$/,'')}`, files:[file]}))
+      : [Object.assign(old?{...old}:{id:uid('doc'), status:'menunggu', createdAt:nowISO()}, fields, {title:f.title, files:st.tmpFiles})];
+    for (const d of list) await Api.save('documents', d);
+    closeModal(); render(); toast(list.length > 1 ? `${list.length} dokumen dibuat.` : 'Berkas disimpan.');
+    if (sign) tteForm(list.map(d=>d.id));
+  });
 }
 function tmpFilesHtml(target, withSign){ return `<div class="files">${(st.tmpFiles||[]).map((f,i) => `<div class="file">${ic('file')}<span class="nm">${esc(f.name)}</span><span class="xs muted">${f.size?fileSize(f.size):''}</span>${withSign?`<label class="check xs"><input type="checkbox" ${f.needSign?'checked':''} onchange="st.tmpFiles[${i}].needSign=this.checked">Perlu TTD</label>`:''}<button type="button" class="x" aria-label="Hapus berkas" onclick="st.tmpFiles.splice(${i},1);document.getElementById('${target}').innerHTML=tmpFilesHtml('${target}',${!!withSign})">${ic('trash')}</button></div>`).join('')}</div>`; }
 async function addTmpFiles(target, withSign){
@@ -1814,7 +1839,7 @@ VIEWS.verify = () => verifyContent();
 const TTE_STAT = {valid:{label:'Sah / Valid', tone:'green'}, dicabut:{label:'Dicabut', tone:'red'}};
 const TTE_RE = /^UEU-TTE-[A-Z0-9-]{4,30}$/;
 // Harus identik dengan ttePayload_() di Code.gs
-const ttePayload = s => [s.code, s.docId, s.docTitle, s.docNo||'', s.signerName, s.signerTitle, s.signedAt, (s.files||[]).map(f=>f.hash).join(',')].join('|');
+const ttePayload = s => [s.code, s.docId, s.docTitle, s.docNo||'', s.signerName, s.signerTitle, s.signedAt, (s.files||[]).map(f=>f.hash).join(','), s.actorName||''].join('|');
 const demoSeal = s => sha('ueu-tte-demo-seal|' + ttePayload(s));
 async function bytesHash(buf){ const h = await crypto.subtle.digest('SHA-256', buf); return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join(''); }
 async function dataUrlHash(u){ const b = atob(u.split(',')[1]||''); const a = new Uint8Array(b.length); for (let i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return bytesHash(a.buffer); }
@@ -1824,10 +1849,10 @@ function verifyUrl(code){
   return `${location.href.split('#')[0]}#cek/${encodeURIComponent(code)}`;
 }
 function sigSamples(docs){
-  const wr = {name:'Dr. Mury Kuswari', title:'Wakil Rektor Bidang Kemahasiswaan'};
+  const wr = {name:WR_SIGN_DEFAULT, title:'Wakil Rektor Bidang Kemahasiswaan'};
   return docs.filter(d => d.status==='ditandatangani').map((d,i) => {
     const s = {id:'tte_demo'+(i+1), code:`UEU-TTE-2026-DEMO000${i+1}`, docId:d.id, docTitle:d.title, docType:d.type, docFrom:d.from, docNo: i===0 ? '045/WR3/UEU/XII/2026' : '046/WR3/UEU/XII/2026',
-      signerName:wr.name, signerTitle:wr.title, signedAt:d.signedAt, files:[], status:'valid', seal:'', createdAt:d.signedAt};
+      signerName:wr.name, signerTitle:wr.title, actorName:wr.name, actorRole:'warek', signedAt:d.signedAt, files:[], status:'valid', seal:'', createdAt:d.signedAt};
     d.tteId = s.id; d.tteCode = s.code; d.docNo = s.docNo; d.signedBy = wr.name; return s;
   });
 }
@@ -1860,41 +1885,58 @@ function tteStamp(s, opt={}){
     ${qrSvg(verifyUrl(s.code), opt.px||120)}
     <div class="tte-txt"><div class="k">Ditandatangani secara elektronik oleh</div>
       <div class="nm">${esc(s.signerName)}</div><div class="jb">${esc(s.signerTitle)}<br>Universitas Esa Unggul</div>
-      <div class="k" style="margin-top:6px">${fmtDT(s.signedAt)} WIB</div><div class="cd">${esc(s.code)}</div>
+      <div class="k" style="margin-top:6px">${fmtDT(s.signedAt)} WIB${s.actorRole==='admin'?` · dibubuhkan oleh ${esc(s.actorName)}`:''}</div><div class="cd">${esc(s.code)}</div>
       ${s.status==='dicabut'?'<div class="rv">DICABUT</div>':''}</div></div>`;
 }
 
 /* Pembubuhan TTE oleh Wakil Rektor */
-function tteForm(id){
-  const d = S().documents.find(x=>x.id===id); if (!d) return;
-  if (!isWarek()) { toast('Tanda tangan elektronik hanya dapat dibubuhkan oleh Wakil Rektor.', 'warn'); return; }
-  modal({title:'Tanda Tangan Elektronik', sub:esc(d.title), body:`
-    <div class="alert info">${ic('shield')}<div>Sistem akan membuat <b>kode QR berlogo Esa Unggul</b> yang memuat kode verifikasi unik. Siapa pun dapat memindainya untuk memastikan dokumen ini benar ditandatangani oleh Anda. Sidik jari (SHA-256) setiap lampiran digital ikut dikunci sehingga perubahan berkas dapat diketahui.</div></div>
-    <dl class="dl" style="margin-bottom:14px"><dt>Berkas</dt><dd>${esc(d.title)}</dd><dt>Jenis</dt><dd>${esc(d.type)}</dd><dt>Asal</dt><dd>${esc(d.from)}</dd><dt>Lampiran</dt><dd>${(d.files||[]).length ? (d.files||[]).map(f=>esc(f.name)).join(', ') : '<span class="muted">Tanpa lampiran digital</span>'}</dd></dl>
-    <form id="fTte" onsubmit="event.preventDefault();doTte('${d.id}')">
-      <div class="field"><label>Nomor surat / dokumen</label><input class="input" name="docNo" maxlength="80" value="${esc(d.docNo||'')}" placeholder="mis. 045/WR3/UEU/XII/2026"><span class="hint">Opsional, tampil di halaman verifikasi.</span></div>
-      <div class="field"><label>Kata sandi akun Anda <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="current-password"><span class="hint">Konfirmasi bahwa Anda sendiri yang menandatangani.</span></div>
-      <label class="check"><input type="checkbox" name="agree">Saya telah membaca dan menyetujui isi dokumen ini, serta membubuhkan tanda tangan elektronik sebagai pengganti tanda tangan basah.</label>
+function tteForm(ids, opt={}){
+  ids = [].concat(ids).filter(Boolean);
+  const docs = ids.map(id => S().documents.find(x=>x.id===id)).filter(d => d && d.status==='menunggu');
+  if (!docs.length) { toast('Tidak ada berkas yang menunggu tanda tangan.', 'warn'); return; }
+  if (!canTte()) { toast(isAdmin() ? 'Wakil Rektor menonaktifkan pembubuhan TTE oleh admin.' : 'Anda tidak berwenang membubuhkan tanda tangan elektronik.', 'warn'); return; }
+  st.tteCtx = {ids:docs.map(d=>d.id), inboxId:opt.inboxId||''};
+  const one = docs.length === 1, d = docs[0];
+  modal({title: one ? 'Tanda Tangan Elektronik' : `Tanda Tangan Elektronik — ${docs.length} berkas`, sub: one ? esc(d.title) : 'Setiap berkas mendapat kode TTE dan QR tersendiri.', body:`
+    <div class="alert info">${ic('shield')}<div>Sistem akan membuat <b>kode QR berlogo Esa Unggul</b> dengan kode verifikasi unik atas nama <b>${esc(warekSignName())}</b>, Wakil Rektor Bidang Kemahasiswaan. Sidik jari (SHA-256) setiap lampiran digital ikut dikunci sehingga perubahan berkas dapat diketahui.</div></div>
+    ${isAdmin() ? `<div class="alert warn">${ic('info')}<div>Anda membubuhkan TTE <b>atas mandat Wakil Rektor</b>. Nama Anda (<b>${esc(me().name)}</b>) tercatat sebagai pembubuh dan tampil di halaman verifikasi.</div></div>` : ''}
+    ${one ? `<dl class="dl" style="margin-bottom:14px"><dt>Berkas</dt><dd>${esc(d.title)}</dd><dt>Jenis</dt><dd>${esc(d.type)}</dd><dt>Asal</dt><dd>${esc(d.from)}</dd><dt>Lampiran</dt><dd>${(d.files||[]).length ? (d.files||[]).map(f=>esc(f.name)).join(', ') : '<span class="muted">Tanpa lampiran digital</span>'}</dd></dl>`
+      : `<div class="files" style="margin:0 0 14px">${docs.map(x=>`<div class="file">${ic('file')}<span class="nm">${esc(x.title)}</span><span class="xs muted">${(x.files||[]).length} lampiran</span></div>`).join('')}</div>`}
+    <form id="fTte" onsubmit="event.preventDefault();doTte()">
+      <div class="field"><label>${one ? 'Nomor surat / dokumen' : 'Nomor surat / sertifikat (awalan)'}</label><input class="input" name="docNo" maxlength="80" value="${esc(one ? d.docNo||'' : '')}" placeholder="${one ? 'mis. 045/WR3/UEU/XII/2026' : 'mis. 101/SERT/WR3/XII/2026 → otomatis -001, -002, …'}"><span class="hint">Opsional, tampil di halaman verifikasi.${one?'':' Untuk beberapa berkas, nomor urut ditambahkan otomatis.'}</span></div>
+      <div class="field"><label>Kata sandi akun Anda <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="current-password"><span class="hint">Konfirmasi bahwa Anda sendiri yang ${isAdmin()?'membubuhkan tanda tangan atas mandat Wakil Rektor':'menandatangani'}.</span></div>
+      <label class="check"><input type="checkbox" name="agree">${isAdmin() ? 'Saya menyatakan dokumen ini telah diperiksa dan disetujui untuk disahkan atas nama Wakil Rektor Bidang Kemahasiswaan.' : 'Saya telah membaca dan menyetujui isi dokumen ini, serta membubuhkan tanda tangan elektronik sebagai pengganti tanda tangan basah.'}</label>
     </form>`,
-    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" id="bTte" onclick="doTte('${d.id}')">${ic('pen')}Tanda Tangani Secara Elektronik</button>`});
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" id="bTte" onclick="doTte()">${ic('pen')}${one ? 'Tanda Tangani Secara Elektronik' : `Tanda Tangani ${docs.length} Berkas`}</button>`});
 }
-async function doTte(id){
-  const f = formData('fTte');
+async function doTte(){
+  const c = st.tteCtx; const f = formData('fTte');
   if (!markErr('fTte', f.pass ? {} : {pass:'Masukkan kata sandi.'})) return;
   if (!f.agree) { toast('Centang pernyataan persetujuan terlebih dahulu.', 'warn'); return; }
   await busy('#bTte', async () => {
-    const r = await Api.signTte(id, f.pass, f.docNo);
-    await afterSigned(r.doc, r.sig);
-    tteResult(r.sig.id);
+    const sigs = [];
+    for (let i = 0; i < c.ids.length; i++){
+      const no = c.ids.length > 1 && f.docNo ? `${f.docNo}-${String(i+1).padStart(3,'0')}` : f.docNo;
+      const r = await Api.signTte(c.ids[i], f.pass, no);
+      sigs.push(r.sig); await afterSigned(r.doc, r.sig);
+    }
+    tteResult(sigs.map(s=>s.id), c.inboxId);
   });
 }
-function tteResult(sigId){
-  const s = S().signatures.find(x=>x.id===sigId); if (!s) return;
-  modal({title:'Dokumen berhasil ditandatangani', sub:`Kode verifikasi: ${esc(s.code)}`, body:`
-    <div class="alert ok">${ic('checkc')}<div>Tanda tangan elektronik telah dibubuhkan. Tempelkan kode QR di bawah pada dokumen (pengganti tanda tangan basah) atau gunakan <b>Lembar Pengesahan</b>.</div></div>
-    <div style="display:flex;justify-content:center;margin:8px 0 4px">${tteStamp(s, {px:150})}</div>`,
-    foot:`${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}Unduh QR (PNG)</button>`}<button class="btn btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`});
+function tteResult(sigIds, inboxId){
+  const sigs = [].concat(sigIds).map(id => S().signatures.find(x=>x.id===id)).filter(Boolean); if (!sigs.length) return;
+  const one = sigs.length === 1, s = sigs[0];
+  const m = inboxId ? S().inbox.find(x=>x.id===inboxId) : null;
+  st.tteDone = {sigIds:sigs.map(x=>x.id), inboxId:inboxId||''};
+  modal({title: one ? 'Dokumen berhasil ditandatangani' : `${sigs.length} berkas berhasil ditandatangani`, sub: one ? `Kode verifikasi: ${esc(s.code)}` : 'Setiap berkas memiliki kode QR tersendiri.', size: one ? '' : 'lg', body:`
+    <div class="alert ok">${ic('checkc')}<div>Tanda tangan elektronik telah dibubuhkan.${m ? ` Lanjutkan dengan <b>Balas & Kirim</b> untuk mengirim hasilnya kepada ${esc(m.fromName||m.from)} dengan bahasa formal.` : ' Tempelkan kode QR pada dokumen (pengganti tanda tangan basah) atau gunakan <b>Lembar Pengesahan</b>.'}</div></div>
+    ${one ? `<div style="display:flex;justify-content:center;margin:8px 0 4px">${tteStamp(s, {px:150})}</div>`
+      : `<div class="stack" style="gap:10px">${sigs.map(x=>`<div class="row wrap" style="gap:10px;align-items:center">${tteStamp(x,{px:96})}<div class="row wrap" style="gap:6px"><button class="btn btn-sm btn-ghost" onclick="tteSheet('${x.id}')">${ic('file')}Lembar</button>${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${x.id}')">${ic('download')}PNG</button>`}</div></div>`).join('')}</div>`}`,
+    foot: m ? `<button class="btn btn-ghost" onclick="closeModal()">Nanti saja</button>${one?`<button class="btn btn-ghost" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`:''}<span style="flex:1"></span><button class="btn btn-primary" onclick="replyAfterTte()">${ic('send')}Balas & Kirim</button>`
+      : one ? `${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}Unduh QR (PNG)</button>`}<button class="btn btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`
+      : `<span style="flex:1"></span><button class="btn btn-primary" onclick="closeModal()">Selesai</button>`});
 }
+function replyAfterTte(){ const c = st.tteDone; replyComposer(c.inboxId, 'ttd', {sigs:c.sigIds.map(id=>S().signatures.find(s=>s.id===id))}); }
 function tteRevoke(id){
   const s = S().signatures.find(x=>x.id===id); if (!s) return;
   modal({title:'Cabut tanda tangan elektronik?', sub:esc(s.code), size:'sm', body:`<div class="small" style="margin-bottom:10px">Setelah dicabut, halaman verifikasi akan menampilkan status <b>DICABUT</b> untuk kode ini. Tindakan ini tidak dapat dibatalkan.</div>
@@ -1917,7 +1959,7 @@ function tteSection(d){
 }
 
 /* Lembar pengesahan (siap cetak / lampiran dokumen) */
-function sheetHtml(s){
+function sheetHtml(s, qrImg){
   return `<div class="tte-sheet"><div class="bar"></div>
     <div class="kop"><img src="${LOGO}" alt="Universitas Esa Unggul"><div><b>UNIVERSITAS ESA UNGGUL</b><br>Wakil Rektor Bidang Kemahasiswaan<br><span>Jl. Arjuna Utara No. 9, Kebon Jeruk, Jakarta Barat 11510</span></div></div>
     <h2>LEMBAR PENGESAHAN ELEKTRONIK</h2>
@@ -1925,9 +1967,9 @@ function sheetHtml(s){
       ${(s.files||[]).length?`<tr><td>Berkas digital</td><td>: ${s.files.map(f=>`${esc(f.name)}<br><span class="hash">SHA-256: ${esc(f.hash)}</span>`).join('<br>')}</td></tr>`:''}</table>
     <p>Dokumen tersebut di atas telah diperiksa dan disahkan secara elektronik.</p>
     <div class="ttd"><div>Jakarta, ${fmtD(s.signedAt.slice(0,10),{noDay:true})}<br>${esc(s.signerTitle)},</div>
-      <div class="qrbox">${qrSvg(verifyUrl(s.code), 118)}</div>
-      <div><b><u>${esc(s.signerName)}</u></b></div></div>
-    <div class="foot">${ic('shield')}<div>Dokumen ini ditandatangani secara elektronik dan sah sebagai pengganti tanda tangan basah. Keabsahan dapat diperiksa dengan memindai kode QR di atas, atau membuka menu <b>Cek Keabsahan TTE</b> pada Sistem Agenda Wakil Rektor dan memasukkan kode <b>${esc(s.code)}</b>.${s.status==='dicabut'?' <b style="color:#C93B3B">STATUS: DICABUT.</b>':''}</div></div></div>`;
+      <div class="qrbox">${qrImg ? `<img src="${qrImg}" width="118" height="118" alt="QR TTE">` : qrSvg(verifyUrl(s.code), 118)}</div>
+      <div><b><u>${esc(s.signerName)}</u></b></div>${s.actorRole==='admin'?`<div style="font-size:11px;color:#64748B">Dibubuhkan oleh ${esc(s.actorName)} atas mandat</div>`:''}</div>
+    <div class="foot">${qrImg?'':ic('shield')}<div>Dokumen ini ditandatangani secara elektronik dan sah sebagai pengganti tanda tangan basah. Keabsahan dapat diperiksa dengan memindai kode QR di atas, atau membuka menu <b>Cek Keabsahan TTE</b> pada Sistem Agenda Wakil Rektor dan memasukkan kode <b>${esc(s.code)}</b>.${s.status==='dicabut'?' <b style="color:#C93B3B">STATUS: DICABUT.</b>':''}</div></div></div>`;
 }
 function tteSheet(id){
   const s = S().signatures.find(x=>x.id===id); if (!s) return;
@@ -1953,6 +1995,9 @@ document.head.insertAdjacentHTML('beforeend', `<style>${TTE_CSS}</style>`);
 /* PNG cap TTE (untuk ditempel di Word/PDF) */
 async function downloadTtePng(id){
   const s = S().signatures.find(x=>x.id===id);
+  const a = document.createElement('a'); a.download = `TTE-${s.code}.png`; a.href = await ttePngDataUrl(s); a.click();
+}
+async function ttePngDataUrl(s){
   const svg = qrSvg(verifyUrl(s.code), 600).replace('<svg ', '<svg ');
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   const W = 1500, H = 640, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -1962,8 +2007,8 @@ async function downloadTtePng(id){
   g.fillStyle = '#15202B'; g.font = '34px Arial'; g.fillText(s.signerTitle, 660, 256); g.fillText('Universitas Esa Unggul', 660, 304);
   g.fillStyle = '#64748B'; g.font = '30px Arial'; g.fillText(fmtDT(s.signedAt) + ' WIB', 660, 380);
   g.fillStyle = '#0876B9'; g.font = 'bold 34px monospace'; g.fillText(s.code, 660, 440);
-  g.fillStyle = '#64748B'; g.font = '26px Arial'; g.fillText('Pindai kode QR untuk memeriksa keabsahan.', 660, 520);
-  const a = document.createElement('a'); a.download = `TTE-${s.code}.png`; a.href = c.toDataURL('image/png'); a.click();
+  g.fillStyle = '#64748B'; g.font = '26px Arial'; g.fillText(s.actorRole==='admin' ? `Dibubuhkan oleh ${s.actorName} atas mandat.` : 'Pindai kode QR untuk memeriksa keabsahan.', 660, 520);
+  return c.toDataURL('image/png');
 }
 
 /* Halaman verifikasi (publik, tanpa login) */
@@ -2004,6 +2049,7 @@ function verifyResult(){
     <dl class="dl">
       <dt>Kode TTE</dt><dd style="font-family:monospace">${esc(r.code)}</dd>
       <dt>Penanda tangan</dt><dd>${esc(r.signerName)}<br><span class="muted" style="font-weight:500">${esc(r.signerTitle)}, Universitas Esa Unggul</span></dd>
+      ${r.actorRole==='admin' ? `<dt>Dibubuhkan oleh</dt><dd>${esc(r.actorName)}<br><span class="muted" style="font-weight:500">Admin Rektorat, atas mandat penanda tangan</span></dd>` : ''}
       <dt>Waktu tanda tangan</dt><dd>${fmtDT(r.signedAt)} WIB</dd>
       <dt>Dokumen</dt><dd>${esc(r.docTitle)}</dd>
       ${r.docNo?`<dt>Nomor</dt><dd>${esc(r.docNo)}</dd>`:''}
@@ -2037,6 +2083,163 @@ async function afterSigned(d, sig){
   render();
 }
 
+/* ---- Balasan email formal & permintaan TTD dari email ---- */
+const WR_SIGN_DEFAULT = 'Dr. Mury Kuswari, S.Pd., M.Si';
+const warekUser = () => S().users.find(u => u.role === 'warek') || {};
+const warekSignName = () => { const w = warekUser(); return w.signName || settings().warekSignName || WR_SIGN_DEFAULT; };
+const tteDelegated = () => settings().tteDelegate !== false;
+const canTte = () => isWarek() || (isAdmin() && tteDelegated());
+const ORG_RE = /\b(BEM|DPM|HIMA|HMJ|HMPS|UKM|Panitia|Sekretariat|Fakultas|Biro|Bagian|Lembaga|LPPM|Yayasan|Universitas|Institut|Politeknik|Sekolah|Direktorat|Dinas|Kementerian|Forum|Himpunan|Komunitas|Humas|Unit|Prodi|Program Studi|Senat|Organisasi|Asosiasi|Perkumpulan|Kantor|Badan|Divisi|Tim|Koperasi|Kelompok)\b|^(PT|CV|UD)\b|\b(Tbk|Ltd|Inc)\b|[—–]/i;
+/** Sapaan formal sesuai pengirim. */
+function addressOf(m){
+  const name = String(m.fromName || '').trim() || String(m.from || '').split('@')[0];
+  const dom = String(m.from || '').split('@')[1] || '';
+  const student = /(^|\.)student\./i.test(dom);
+  const org = ORG_RE.test(name);
+  const term = student ? 'Saudara/Saudari' : 'Bapak/Ibu';
+  const yth = org ? `Yth. ${name}` : `Yth. ${term} ${name}`;
+  return {yth, term, org, student, name};
+}
+function signOff(){
+  if (isWarek()) return `Hormat kami,\n\n\n${warekSignName()}\nWakil Rektor Bidang Kemahasiswaan\nUniversitas Esa Unggul`;
+  return `Hormat kami,\na.n. Wakil Rektor Bidang Kemahasiswaan\n\n\n${me().name}\n${me().jabatan || 'Sekretariat Wakil Rektor Bidang Kemahasiswaan'}\nUniversitas Esa Unggul`;
+}
+/** Draf balasan formal. kind: ttd | ttd-kembali | hadir | umum */
+function formalReply(m, kind, ctx={}){
+  const a = addressOf(m), T = a.term;
+  const ref = `Menindaklanjuti surat elektronik yang ${a.org ? 'kami terima' : T + ' kirimkan'} pada ${fmtD(m.receivedAt.slice(0,10),{noDay:true})} perihal "${m.subject.replace(/^\s*((re|fw|fwd)\s*:\s*)+/i,'')}"`;
+  const addr = a.student ? 'Saudara/Saudari' : 'Bapak/Ibu';
+  let isi;
+  if (kind === 'ttd'){
+    const sigs = ctx.sigs || [];
+    const list = sigs.map((s,i) => `${sigs.length>1?(i+1)+'. ':''}${s.docTitle}${s.docNo?` (Nomor: ${s.docNo})`:''}\n${sigs.length>1?'   ':''}Kode verifikasi : ${s.code}\n${sigs.length>1?'   ':''}Tautan verifikasi: ${verifyUrl(s.code)}`).join('\n\n');
+    isi = `${ref}, bersama ini kami sampaikan bahwa dokumen yang ${addr} ajukan telah ditandatangani secara elektronik oleh Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul, ${warekSignName()}, dengan rincian sebagai berikut:\n\n${list}\n\nTerlampir Lembar Pengesahan Elektronik beserta kode QR tanda tangan elektronik yang merupakan bagian tidak terpisahkan dari dokumen dimaksud. Tanda tangan elektronik ini sah sebagai pengganti tanda tangan basah, dan keabsahannya dapat diperiksa dengan memindai kode QR atau melalui tautan verifikasi di atas.`;
+  } else if (kind === 'ttd-kembali'){
+    isi = `${ref}, bersama ini kami sampaikan bahwa dokumen tersebut belum dapat ditandatangani karena masih memerlukan perbaikan sebagai berikut:\n\n${ctx.reason || '(uraikan perbaikan yang diperlukan)'}\n\nKami mohon kesediaan ${addr} untuk melakukan perbaikan dan mengirimkan kembali dokumen tersebut sebagai balasan atas surat elektronik ini.`;
+  } else if (kind === 'hadir'){
+    const g = ctx.agenda || {};
+    isi = `${ref}, kami menyampaikan terima kasih atas undangan yang diberikan. Dengan ini kami konfirmasikan bahwa Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul, ${warekSignName()}, berkenan hadir pada kegiatan dimaksud yang akan dilaksanakan pada:\n\nHari/tanggal : ${g.date ? fmtD(g.date) : '-'}\nWaktu        : ${g.start ? `${g.start} – ${g.end} WIB` : '-'}\nTempat       : ${g.location || '-'}${g.link ? `\nTautan       : ${g.link}` : ''}\n\nApabila terdapat perubahan waktu, tempat, atau susunan acara, kami mohon agar dapat diinformasikan kembali melalui surat elektronik ini.`;
+  } else {
+    isi = `${ref}, bersama ini kami sampaikan bahwa surat elektronik tersebut telah kami terima dan akan kami tindak lanjuti sesuai ketentuan yang berlaku.`;
+  }
+  return `${a.yth}\n\nDengan hormat,\n\n${isi}\n\nDemikian kami sampaikan. Atas perhatian dan kerja sama ${addr}, kami mengucapkan terima kasih.\n\n${signOff()}`;
+}
+function replyHtml(text){
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.65;color:#15202B">${esc(text).replace(/\n/g,'<br>')}<br><br><div style="border-top:3px solid #0876B9;padding-top:8px;margin-top:8px;font-size:11.5px;color:#64748B">Universitas Esa Unggul · Jl. Arjuna Utara No. 9, Kebon Jeruk, Jakarta Barat 11510</div></div>`;
+}
+function replyStatusHtml(m){
+  const r = m.reply; if (!r) return '';
+  if (r.status === 'terkirim') return `<span class="badge tone-green">${ic('send')} Balasan terkirim ${fmtDT(r.sentAt)}</span>`;
+  if (r.status === 'gagal') return `<span class="badge tone-red" title="${esc(r.error||'')}">Balasan gagal dikirim</span>`;
+  return `<span class="badge tone-amber" title="Dikirim dari ${INB_EMAIL} dalam ±5 menit">${ic('clock')} Balasan dalam antrean</span>`;
+}
+/** Penyusun balasan: selalu formal & sopan, dapat disunting sebelum dikirim. */
+function replyComposer(inboxId, kind, ctx={}){
+  const m = S().inbox.find(x => x.id === inboxId); if (!m) return;
+  st.replyCtx = {inboxId, kind, sigIds:(ctx.sigs||[]).map(s=>s.id)};
+  const subj = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
+  const att = (ctx.sigs||[]).flatMap(s => [`Lembar Pengesahan ${s.code}.pdf`, `QR-TTE ${s.code}.png`]);
+  const heading = {ttd:'Balas & Kirim Dokumen Bertanda Tangan', 'ttd-kembali':'Balas: Dokumen Perlu Perbaikan', hadir:'Balas: Konfirmasi Kehadiran', umum:'Balas Email'}[kind] || 'Balas Email';
+  modal({title:heading, sub:`Kepada: ${esc(m.fromName||'')} &lt;${esc(m.from)}&gt;`, size:'lg', body:`
+    <div class="alert info">${ic('mail')}<div>Balasan dikirim dari <b>${INB_EMAIL}</b> sebagai <b>balasan pada percakapan email aslinya</b>. Draf disusun otomatis dengan bahasa formal sesuai pengirim (${addressOf(m).org?'instansi/organisasi':addressOf(m).student?'mahasiswa':'perorangan'}). Silakan periksa dan sunting bila perlu.</div></div>
+    <form id="fRep" onsubmit="event.preventDefault()">
+      <div class="field"><label>Subjek</label><input class="input" name="subject" value="${esc(subj)}"></div>
+      ${kind==='ttd-kembali' ? `<div class="field"><label>Perbaikan yang diperlukan <span class="req">*</span></label><textarea class="input" name="reason" style="min-height:70px" oninput="refreshReplyDraft(this.value)" placeholder="mis. Nama penanda tangan pada halaman 2 belum sesuai; mohon lampirkan TOR kegiatan.">${esc(ctx.reason||'')}</textarea></div>` : ''}
+      <div class="field"><label>Isi balasan</label><textarea class="input" name="body" id="repBody" style="min-height:330px;font-size:13.5px;line-height:1.6">${esc(formalReply(m, kind, ctx))}</textarea></div>
+      ${att.length ? `<div class="field"><span class="lbl">Lampiran otomatis</span><div class="files" style="margin:0">${att.map(n=>`<div class="file">${ic('file')}<span class="nm">${esc(n)}</span></div>`).join('')}</div></div>` : ''}
+    </form>`,
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Nanti saja</button><span style="flex:1"></span><button class="btn btn-primary" id="bRep" onclick="sendReply()">${ic('send')}Kirim Balasan</button>`});
+}
+function refreshReplyDraft(reason){
+  const c = st.replyCtx; const m = S().inbox.find(x => x.id === c.inboxId);
+  $('#repBody').value = formalReply(m, c.kind, {reason});
+}
+async function sendReply(){
+  const c = st.replyCtx; const m = S().inbox.find(x => x.id === c.inboxId); const f = formData('fRep');
+  if (c.kind === 'ttd-kembali' && !markErr('fRep', f.reason ? {} : {reason:'Wajib diisi.'})) return;
+  if (!f.body || f.body.length < 30) { toast('Isi balasan terlalu singkat.', 'warn'); return; }
+  await busy('#bRep', async () => {
+    const sigs = c.sigIds.map(id => S().signatures.find(s => s.id === id)).filter(Boolean);
+    const attachments = [];
+    if (SERVER) for (const s of sigs) attachments.push(...(await Api.tteFiles(s)));
+    else sigs.forEach(s => attachments.push({name:`Lembar Pengesahan ${s.code}.pdf`}, {name:`QR-TTE ${s.code}.png`}));
+    const reply = {kind:c.kind, subject:f.subject, body:f.body, html:replyHtml(f.body), attachments, status: SERVER ? 'antre' : 'terkirim', queuedAt:nowISO(), queuedBy:me().name, sentAt: SERVER ? '' : nowISO()};
+    const upd = {...m, reply};
+    if (c.kind === 'ttd-kembali') Object.assign(upd, {status:'diabaikan', note:'Dikembalikan untuk perbaikan: ' + f.reason, decidedBy:me().name, decidedAt:nowISO()});
+    await Api.save('inbox', upd);
+    if (!SERVER) S().outbox.push({id:uid('mail'), to:m.from, subject:f.subject, html:reply.html, at:nowISO(), mode:'simulasi', relatedId:m.id}), persistLocal();
+    closeModal(); render();
+    if (SERVER) toast(`Balasan masuk antrean dan akan dikirim dari ${INB_EMAIL} dalam ±5 menit.`);
+    else replyPreview(upd);
+  });
+}
+function replyPreview(m){
+  const r = m.reply;
+  modal({title:'Balasan terkirim (Mode Demo)', sub:`Kepada: ${esc(m.from)}`, size:'lg', body:`
+    <div class="alert warn">${ic('info')}<div><b>Mode Demo:</b> email tidak dikirim sungguhan. Setelah dipasang, balasan dikirim otomatis dari <b>${INB_EMAIL}</b> pada percakapan email aslinya, lengkap dengan lampiran.</div></div>
+    <div class="email-prev"><div class="eh"><b>Subjek:</b> ${esc(r.subject)}${(r.attachments||[]).length?`<br><b>Lampiran:</b> ${r.attachments.map(a=>esc(a.name)).join(', ')}`:''}</div><iframe id="mailFrame" title="Pratinjau balasan"></iframe></div>`,
+    foot:`<button class="btn btn-primary" onclick="closeModal()">Selesai</button>`});
+  const fr = $('#mailFrame'); if (fr) fr.srcdoc = r.html;
+}
+
+/* Permintaan TTD yang masuk lewat email */
+function guessDocType(t){
+  t = t.toLowerCase();
+  return /sertifikat|piagam/.test(t) ? 'Sertifikat / Piagam' : /\bsk\b|surat keputusan/.test(t) ? 'Surat Keputusan (SK)' : /rekomendasi/.test(t) ? 'Surat Rekomendasi' : /proposal/.test(t) ? 'Proposal Kegiatan' : /laporan|lpj/.test(t) ? 'Laporan Kegiatan' : /berita acara/.test(t) ? 'Berita Acara' : /mou|pks|perjanjian|kerja sama/.test(t) ? 'MoU / PKS' : 'Lainnya';
+}
+async function inboxSign(id){
+  const m = S().inbox.find(x => x.id === id); if (!m) return;
+  if (!canTte()) { toast('Pembubuhan TTE oleh admin sedang dinonaktifkan oleh Wakil Rektor.', 'warn'); return; }
+  closeModal();
+  let docs = S().documents.filter(d => d.inboxId === m.id);
+  if (!docs.length){
+    const files = (m.attachments||[]).filter(a => !/\.ics$/i.test(a.name));
+    const base = {type:guessDocType(m.subject + ' ' + files.map(f=>f.name).join(' ')), from:m.fromName || m.from, deadline:iso(addDays(parseD(todayS()),1)), priority:'normal', status:'menunggu', note:`Permintaan via email dari ${m.fromName||''} <${m.from}>`, source:'email', inboxId:m.id, createdAt:nowISO()};
+    const title = (m.detected && m.detected.title) || pe_judul(m.subject);
+    const per = files.length > 1 && /sertifikat|piagam/i.test(m.subject + files.map(f=>f.name).join(' '));
+    const list = per ? files.map(f => ({...base, id:uid('doc'), title:`${title} — ${f.name.replace(/\.[^.]+$/,'')}`, files:[f]})) : [{...base, id:uid('doc'), title, files}];
+    for (const d of list) await Api.save('documents', d);
+    docs = list;
+  }
+  await Api.save('inbox', {...m, status:'diterima', docIds:docs.map(d=>d.id), decidedBy:me().name, decidedAt:nowISO()});
+  render();
+  tteForm(docs.filter(d => d.status === 'menunggu').map(d => d.id), {inboxId:m.id});
+}
+function pe_judul(subject){
+  let s = String(subject||'').replace(/^\s*((re|fw|fwd|tr)\s*:\s*)+/i,'');
+  s = s.replace(/^\s*(permohonan|mohon|permintaan)\s+(tanda\s*tangan|ttd|pengesahan|penandatanganan)\s*(dan\s+\w+\s*)?[:\-–]?\s*/i,'');
+  return (s.trim() || subject).slice(0,150);
+}
+const INB_TTD_SIM = n => ({from:'panitia.lkmm@student.esaunggul.ac.id', fromName:'Panitia LKMM Tingkat Dasar 2026', subject:'Permohonan Tanda Tangan Sertifikat Peserta LKMM Tingkat Dasar 2026', source:'teks', confidence:'tinggi', kind:'ttd',
+  body:`Yth. Bapak Wakil Rektor Bidang Kemahasiswaan\nUniversitas Esa Unggul\n\nDengan hormat,\nBersama surat elektronik ini kami memohon kesediaan Bapak untuk menandatangani sertifikat peserta kegiatan Latihan Keterampilan Manajemen Mahasiswa (LKMM) Tingkat Dasar 2026. Berkas sertifikat kami lampirkan.\n\nAtas perhatian dan kesediaan Bapak, kami ucapkan terima kasih.\n\nHormat kami,\nKetua Panitia LKMM-TD 2026`,
+  detected:{title:'Sertifikat Peserta LKMM Tingkat Dasar 2026', date:'', start:'', end:'', location:'', link:'', category:'ttd'},
+  attachments:[{name:'Sertifikat - Andi Pratama.pdf', url:''},{name:'Sertifikat - Siti Rahma.pdf', url:''},{name:'Sertifikat - Yoga Saputra.pdf', url:''}]});
+function bulkTte(){
+  const list = S().documents.filter(d => d.status==='menunggu').sort((a,b)=>(a.deadline||'9').localeCompare(b.deadline||'9'));
+  modal({title:'Tanda Tangani Massal', sub:'Pilih berkas yang akan ditandatangani sekaligus (mis. sertifikat peserta).', size:'lg', body:`
+    <form id="fBulk" onsubmit="event.preventDefault()"><label class="check" style="margin-bottom:8px"><input type="checkbox" onchange="document.querySelectorAll('#fBulk input[name=pick]').forEach(c=>c.checked=this.checked)"><b>Pilih semua (${list.length})</b></label>
+    <div class="files" style="margin:0">${list.map(d=>`<label class="file" style="cursor:pointer"><input type="checkbox" name="pick" value="${d.id}"><span class="nm">${esc(d.title)}</span><span class="xs muted">${esc(d.type)} · ${esc(d.from)}</span></label>`).join('')}</div></form>`,
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" onclick="const ids=[...document.querySelectorAll('#fBulk input[name=pick]:checked')].map(c=>c.value); if(!ids.length){toast('Pilih minimal satu berkas.','warn');return;} tteForm(ids)">${ic('pen')}Lanjutkan</button>`});
+}
+async function qrPngDataUrl(text, px){
+  const svg = qrSvg(text, px);
+  const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
+  const c = document.createElement('canvas'); c.width = img.width || px; c.height = img.height || px; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return c.toDataURL('image/png');
+}
+
+function withDemoFiles(x){ return {...x, attachments:x.attachments.map(a => ({...a, url: a.url || 'data:application/pdf;base64,' + btoa('%PDF-1.4\n% Contoh ' + a.name)}))}; }
+function inboxTtdSample(){ const T = new Date(); T.setHours(0,0,0,0); const x = withDemoFiles(INB_TTD_SIM(k => iso(addDays(T,k)))); return {...x, id:'inb_demo4', messageId:'demo4', threadId:'', receivedAt:new Date(Date.now()-90*6e4).toISOString(), createdAt:nowISO(), status:'baru'}; }
+function inbDocsHtml(m){
+  const docs = (m.docIds||[]).map(id => S().documents.find(d=>d.id===id)).filter(Boolean);
+  const pend = docs.filter(d => d.status==='menunggu');
+  return `<span class="xs muted">${docs.length - pend.length}/${docs.length} berkas ditandatangani</span>${pend.length && canTte() ? `<button class="btn btn-sm btn-success" onclick="tteForm(${esc(JSON.stringify(pend.map(d=>d.id)))}, {inboxId:'${m.id}'})">${ic('pen')}Lanjutkan TTD</button>` : ''}`;
+}
+function replyFor(id){
+  const m = S().inbox.find(x=>x.id===id); if (!m) return;
+  if (m.kind === 'ttd'){ const sigs = (m.docIds||[]).map(d => S().documents.find(x=>x.id===d)).filter(d => d && d.tteId).map(d => S().signatures.find(s=>s.id===d.tteId)).filter(Boolean); return replyComposer(id, sigs.length ? 'ttd' : 'umum', {sigs}); }
+  if (m.agendaId){ const a = S().agenda.find(x=>x.id===m.agendaId); if (a) return replyComposer(id, 'hadir', {agenda:a}); }
+  replyComposer(id, 'umum');
+}
 /* ---- Dokumentasi ---- */
 VIEWS.documentation = () => {
   const q = st.dcmQ.toLowerCase();
@@ -2178,6 +2381,7 @@ VIEWS.profile = () => {
     ${miss.length?`<div class="alert warn">${ic('alert')}<div>Lengkapi: <b>${miss.join(', ')}</b>. Biodata lengkap wajib sebelum mengajukan.</div></div>`:(!isStaff()?`<div class="alert ok">${ic('checkc')}<div>Biodata lengkap. Konfirmasi jadwal akan dikirim ke <b>${esc(u.email)}</b>.</div></div>`:'')}
     <form id="fPro" onsubmit="event.preventDefault();saveProfile()">
       <div class="field"><label>Nama lengkap (beserta gelar) <span class="req">*</span></label><input class="input" name="name" value="${esc(u.name)}"></div>
+      ${isWarek() ? `<div class="field"><label>Nama & gelar pada tanda tangan elektronik <span class="req">*</span></label><input class="input" name="signName" value="${esc(u.signName||WR_SIGN_DEFAULT)}"><span class="hint">Tampil pada kode QR, lembar pengesahan, halaman verifikasi, dan balasan email. Contoh: Dr. Mury Kuswari, S.Pd., M.Si</span></div>` : ''}
       <div class="field"><label>Nama sapaan</label><input class="input" name="greet" value="${esc(u.greet||'')}" placeholder="${isWarek()?'mis. Pak Dr. Mury Kuswari':'mis. Bu Sari, Pak Andi'}"><span class="hint">Nama yang dipakai untuk menyapa Anda setelah masuk. Kosongkan untuk memakai nama lengkap.</span></div>
       <div class="f2"><div class="field"><label>Email aktif <span class="req">*</span></label><input class="input" name="email" type="email" value="${esc(u.email)}" readonly><span class="hint">Email dipakai untuk masuk & konfirmasi jadwal. Untuk mengganti, hubungi admin rektorat.</span></div><div class="field"><label>No. HP / WhatsApp <span class="req">*</span></label><input class="input" name="phone" value="${esc(u.phone||'')}"></div></div>
       <div class="f2"><div class="field"><label>${L[0]} ${u.role==='mahasiswa'||u.role==='dosen'?'<span class="req">*</span>':''}</label><input class="input" name="identityNo" value="${esc(u.identityNo||'')}"></div><div class="field"><label>${L[1]} <span class="req">*</span></label><input class="input" name="unit" value="${esc(u.unit||'')}"></div></div>
@@ -2185,18 +2389,23 @@ VIEWS.profile = () => {
       <div class="field"><label>Alamat (opsional)</label><textarea class="input" name="address" style="min-height:60px">${esc(u.address||'')}</textarea></div>
       <button class="btn btn-primary" id="bPro">${ic('check')}Simpan Biodata</button>
     </form></div></div>
+    <div class="stack">${isWarek() ? `<div class="card"><div class="card-h"><h3>Tanda Tangan Elektronik</h3></div><div class="card-b">
+      <label class="check"><input type="checkbox" id="tteDel" ${tteDelegated()?'checked':''} onchange="setTteDelegate(this.checked)">Izinkan admin rektorat membubuhkan TTE atas nama saya</label>
+      <div class="hint" style="margin-top:6px">Untuk mengesahkan sertifikat atau surat yang dibuat sekretariat. Setiap TTE oleh admin mencatat nama admin pembubuh dan tampil di halaman verifikasi. Matikan kapan saja untuk menghentikan mandat.</div></div></div>` : ''}
     <div class="card"><div class="card-h"><h3>Ganti Kata Sandi</h3></div><div class="card-b"><form id="fPw" onsubmit="event.preventDefault();changePw()">
       <div class="field"><label>Kata sandi baru</label><input class="input" type="password" name="p1" autocomplete="new-password"></div>
       <div class="field"><label>Ulangi kata sandi baru</label><input class="input" type="password" name="p2" autocomplete="new-password"></div>
-      <button class="btn btn-ghost" id="bPw">${ic('key')}Perbarui Kata Sandi</button></form></div></div></div>`;
+      <button class="btn btn-ghost" id="bPw">${ic('key')}Perbarui Kata Sandi</button></form></div></div></div></div>`;
 };
 async function saveProfile(){
   const f = formData('fPro'); const u = me(); const errs = {};
   if (f.name.length<3) errs.name='Wajib diisi.'; if (!emailOk(f.email)) errs.email='Email tidak valid.'; if (!f.phone) errs.phone='Wajib diisi.';
   if (!f.unit) errs.unit='Wajib diisi.'; if (['mahasiswa','dosen'].includes(u.role) && !f.identityNo) errs.identityNo='Wajib diisi.'; if (u.role==='eksternal' && !f.jabatan) errs.jabatan='Wajib diisi.';
+  if (isWarek() && (f.signName||'').length < 3) errs.signName = 'Wajib diisi.';
   if (!markErr('fPro', errs)) return;
   await busy('#bPro', async () => { const upd = {...u, ...f, email:u.email}; await Api.save('users', upd); render(); toast('Biodata tersimpan.'); });
 }
+async function setTteDelegate(v){ await Api.saveSettings({tteDelegate: !!v}); toast(v ? 'Admin diizinkan membubuhkan TTE atas nama Anda.' : 'Mandat TTE untuk admin dinonaktifkan.'); }
 async function changePw(){ const f = formData('fPw'); const errs={}; if ((f.p1||'').length<6) errs.p1='Minimal 6 karakter.'; if (f.p1!==f.p2) errs.p2='Tidak sama.'; if (!markErr('fPw',errs)) return; await busy('#bPw', async()=>{ await Api.setPassword(me().id, me().email, f.p1); document.getElementById('fPw').reset(); toast('Kata sandi diperbarui.'); }); }
 
 /* ---- Pemohon: jadwal tersedia ---- */

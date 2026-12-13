@@ -1,16 +1,23 @@
 /**
  * ============================================================================
- *  PEMINDAI EMAIL UNDANGAN → Dashboard Agenda WR Kemahasiswaan UEU
+ *  PEMINDAI EMAIL UNDANGAN & PERMINTAAN TTD → Dashboard Agenda WR Kemahasiswaan UEU
  * ----------------------------------------------------------------------------
- *  Membaca Gmail Wakil Rektor setiap 15 menit. Email yang berisi undangan /
+ *  Membaca Gmail Wakil Rektor setiap 5 menit. Email yang berisi undangan /
  *  agenda kegiatan (surat undangan, undangan Google Calendar/Outlook (.ics),
  *  tautan Zoom/Meet, dsb.) dibaca otomatis: judul, tanggal, jam, tempat, dan
  *  tautan rapat. Hasilnya masuk ke menu "Undangan Email" di dashboard dengan
  *  status "Perlu validasi". Admin atau Wakil Rektor lalu memvalidasinya
  *  menjadi agenda (atau mengabaikannya).
  *
- *  Email TIDAK diubah, dihapus, atau dibalas. Skrip hanya memberi label
- *  "Dashboard WR" pada percakapan yang sudah dipindai.
+ *  Email PERMINTAAN TANDA TANGAN (surat/sertifikat untuk ditandatangani) juga
+ *  masuk ke menu yang sama sebagai "Permintaan TTD" beserta lampirannya, untuk
+ *  ditandatangani secara elektronik (TTE) di dashboard.
+ *
+ *  BALASAN: setelah admin/WR menekan "Kirim Balasan" di dashboard, skrip ini
+ *  mengirim balasan formal tersebut DARI akun WR sebagai balasan pada
+ *  percakapan email aslinya, lengkap dengan Lembar Pengesahan (PDF) dan QR.
+ *  Selain itu email tidak diubah atau dihapus; percakapan yang sudah dipindai
+ *  hanya diberi label "Dashboard WR".
  *
  *  PEMASANGAN (detail di PANDUAN-PEMASANGAN.md, bagian "Undangan dari Email"):
  *   1. Masuk ke Google dengan akun mury@esaunggul.ac.id.
@@ -34,7 +41,12 @@ const PE = {
   // Kata kunci subjek/isi yang menandakan undangan atau agenda kegiatan
   KATA_KUNCI: ['undangan', 'mengundang', 'permohonan narasumber', 'permohonan sambutan', 'permohonan kehadiran',
     'narasumber', 'sambutan', 'audiensi', 'rapat', 'meeting', 'invitation', 'invite', 'seminar', 'webinar',
-    'workshop', 'lokakarya', 'pelantikan', 'kegiatan', 'acara', 'agenda', 'pertemuan', 'koordinasi', 'kunjungan'],
+    'workshop', 'lokakarya', 'pelantikan', 'kegiatan', 'acara', 'agenda', 'pertemuan', 'koordinasi', 'kunjungan',
+    'tanda tangan', 'ttd', 'ditandatangani', 'penandatanganan', 'pengesahan', 'legalisasi', 'sertifikat', 'piagam'],
+  // Penanda email permintaan tanda tangan (bukan undangan)
+  POLA_TTD: /tanda\s*tangan|\bttd\b|ditandatangan|penandatanganan|pengesahan|legalisasi|mohon\s+(di)?sahkan|minta\s+tanda/i,
+  // Nama pengirim pada balasan email
+  NAMA_PENGIRIM: 'Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul',
   // Pengirim yang diabaikan (kecuali membawa undangan kalender .ics)
   ABAIKAN_PENGIRIM: ['noreply', 'no-reply', 'donotreply', 'mailer-daemon', 'postmaster', 'newsletter', 'notifications@'],
   // Alamat pengirim sistem dashboard (email konfirmasi/undangan yang dikirim
@@ -55,7 +67,7 @@ const PE_BULAN = {
   november: 11, nopember: 11, des: 12, desember: 12, dec: 12, december: 12
 };
 
-/** Dijalankan otomatis setiap 15 menit oleh pasangPemindaiEmail(). */
+/** Dijalankan otomatis setiap 5 menit oleh pasangPemindaiEmail(). */
 function pindaiEmailUndangan() {
   return pe_jalankan_(false);
 }
@@ -67,15 +79,15 @@ function ujiPemindaiEmail() {
   Logger.log(hasil.length + ' undangan terdeteksi (uji coba, tidak disimpan).');
 }
 
-/** Pasang jadwal pemindaian setiap 15 menit (cukup sekali). */
+/** Pasang jadwal pemindaian setiap 5 menit (cukup sekali). */
 function pasangPemindaiEmail() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (t.getHandlerFunction() === 'pindaiEmailUndangan') ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('pindaiEmailUndangan').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('pindaiEmailUndangan').timeBased().everyMinutes(5).create();
   pe_label_();
   const n = pindaiEmailUndangan();
-  Logger.log('Pemindai aktif (setiap 15 menit). Putaran pertama: ' + n.length + ' undangan baru masuk ke dashboard.');
+  Logger.log('Pemindai aktif (setiap 5 menit). Putaran pertama: ' + n.length + ' undangan baru masuk ke dashboard.');
 }
 
 /** Hentikan pemindaian otomatis. */
@@ -96,6 +108,7 @@ function pe_jalankan_(ujiCoba) {
   const label = ujiCoba ? null : pe_label_();
   const kunci = PE.KATA_KUNCI.map(function (k) { return k.indexOf(' ') >= 0 ? '"' + k + '"' : k; }).join(' OR ');
   const q = 'in:inbox newer_than:' + PE.HARI_KE_BELAKANG + 'd -label:"' + PE.LABEL + '" -from:me {' + kunci + ' filename:ics}';
+  if (!ujiCoba) pe_kirimBalasan_(sh);
   const threads = GmailApp.search(q, 0, PE.MAKS_PERCAKAPAN);
   const hasil = [];
 
@@ -110,7 +123,7 @@ function pe_jalankan_(ujiCoba) {
       if (item) {
         hasil.push(item);
         if (!ujiCoba) {
-          if (PE.SIMPAN_LAMPIRAN) item.attachments = pe_lampiran_(m);
+          if (PE.SIMPAN_LAMPIRAN) item.attachments = pe_lampiran_(m, item.kind === 'ttd' ? 10 : 3);
           const now = new Date();
           sh.appendRow([item.id, JSON.stringify(item), now]);
           sudah[id] = true;
@@ -141,16 +154,20 @@ function pe_baca_(m, th, uidAgenda) {
   if (!ev && PE.ABAIKAN_PENGIRIM.some(function (k) { return from.indexOf(k) >= 0; })) return null;
 
   const teks = subject + '\n' + body;
-  if (!ev && !pe_miripUndangan_(teks)) return null;
+  let ttd = !ev && PE.POLA_TTD.test(teks);
+  if (!ev && !ttd && !pe_miripUndangan_(teks)) return null;
 
   const det = pe_parse_(subject, body, ev, m.getDate());
   // Email teks biasa tanpa tanggal dan tanpa kata undangan yang tegas → bukan undangan
-  if (!ev && !det.detected.date && !/undang|invitation|narasumber|sambutan|audiensi|permohonan kehadiran/i.test(teks)) return null;
+  // undangan rapat "pengesahan …" dengan jam yang jelas tetap dianggap undangan
+  if (ttd && /undang|invitation/i.test(subject) && det.detected.start) ttd = false;
+  if (!ev && !ttd && !det.detected.date && !/undang|invitation|narasumber|sambutan|audiensi|permohonan kehadiran/i.test(teks)) return null;
+  if (ttd) { det.detected.category = 'ttd'; det.detected.title = pe_judulTtd_(subject); det.confidence = 'tinggi'; }
   return {
     id: 'inb_' + m.getId(), messageId: m.getId(), threadId: th.getId(),
     from: from, fromName: fromName, subject: subject.slice(0, 250),
     receivedAt: m.getDate().toISOString(), body: body.slice(0, 3000),
-    detected: det.detected, source: det.source, confidence: det.confidence,
+    kind: ttd ? 'ttd' : 'undangan', detected: det.detected, source: det.source, confidence: det.confidence,
     attachments: [], status: 'baru', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
   };
 }
@@ -189,6 +206,12 @@ function pe_judul_(subject) {
   s = s.replace(/^\s*(undangan|permohonan)\s+(?=\S{3})/i, '');
   s = s.replace(/^\s*kepada\s+yth\.?.*$/i, '').trim();
   return (s || String(subject || '')).slice(0, 150);
+}
+
+function pe_judulTtd_(subject) {
+  let s = pe_judul_(subject);
+  s = s.replace(/^\s*(permohonan|mohon|permintaan)?\s*(tanda\s*tangan|ttd|pengesahan|penandatanganan|legalisasi)\s*(dan\s+\w+\s*)?[:\-–]?\s*/i, '');
+  return (s.trim() || pe_judul_(subject)).slice(0, 150);
 }
 
 function pe_tanggal_(teks, ref) {
@@ -333,6 +356,35 @@ function pe_icsWaktu_(f) {
   return { date: Utilities.formatDate(d, PE.ZONA, 'yyyy-MM-dd'), time: Utilities.formatDate(d, PE.ZONA, 'HH:mm') };
 }
 
+/* ------------------------------------------------- Kirim balasan antrean */
+/** Mengirim balasan yang disusun di dashboard (status 'antre') dari akun WR, pada percakapan aslinya. */
+function pe_kirimBalasan_(sh) {
+  const last = sh.getLastRow(); if (last < 2) return 0;
+  const rows = sh.getRange(2, 1, last - 1, 2).getValues();
+  let n = 0;
+  rows.forEach(function (r, i) {
+    let it; try { it = JSON.parse(r[1]); } catch (e) { return; }
+    if (!it || !it.reply || it.reply.status !== 'antre') return;
+    const rep = it.reply;
+    try {
+      const msg = GmailApp.getMessageById(it.messageId);
+      const files = (rep.attachments || []).filter(function (a) { return a.id; }).map(function (a) {
+        const b = DriveApp.getFileById(a.id).getBlob(); if (a.name) b.setName(a.name); return b;
+      });
+      const opt = { htmlBody: rep.html || String(rep.body || '').replace(/\n/g, '<br>'), attachments: files, name: PE.NAMA_PENGIRIM };
+      msg.reply(String(rep.body || ''), opt);
+      rep.status = 'terkirim'; rep.sentAt = new Date().toISOString(); rep.error = '';
+    } catch (e) {
+      rep.status = 'gagal'; rep.error = String(e).slice(0, 300);
+      console.error('Balasan gagal: ' + e);
+    }
+    it.updatedAt = new Date().toISOString();
+    sh.getRange(i + 2, 2, 1, 2).setValues([[JSON.stringify(it), new Date()]]);
+    n++;
+  });
+  return n;
+}
+
 /* ---------------------------------------------------------- Penyimpanan */
 function pe_db_() {
   const id = PE.DB_ID || PropertiesService.getScriptProperties().getProperty('DB_ID');
@@ -364,19 +416,22 @@ function pe_uidAgenda_(ss) {
 function pe_label_() {
   return GmailApp.getUserLabelByName(PE.LABEL) || GmailApp.createLabel(PE.LABEL);
 }
-function pe_lampiran_(m) {
+function pe_lampiran_(m, maks) {
   const out = [];
   try {
     const att = (m.getAttachments({ includeInlineImages: false }) || []).filter(function (a) {
       return !/\.ics$/i.test(a.getName()) && a.getSize() <= 10 * 1024 * 1024;
-    }).slice(0, 3);
+    }).slice(0, maks || 3);
     if (!att.length) return out;
     const it = DriveApp.getFoldersByName(PE.FOLDER_LAMPIRAN);
-    const folder = it.hasNext() ? it.next() : DriveApp.createFolder(PE.FOLDER_LAMPIRAN);
+    const baru = !it.hasNext();
+    const folder = baru ? DriveApp.createFolder(PE.FOLDER_LAMPIRAN) : it.next();
+    // akun dashboard perlu membaca lampiran untuk menghitung sidik jari TTE
+    if (baru) PE.AKUN_DASHBOARD.forEach(function (e) { try { folder.addViewer(e); } catch (x) { /* abaikan */ } });
     att.forEach(function (a) {
       const f = folder.createFile(a.copyBlob()).setName(a.getName());
       try { f.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ }
-      out.push({ name: a.getName(), url: f.getUrl(), size: a.getSize() });
+      out.push({ name: a.getName(), url: f.getUrl(), size: a.getSize(), id: f.getId() });
     });
   } catch (e) { console.error('Lampiran gagal disimpan: ' + e); }
   return out;

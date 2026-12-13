@@ -27,6 +27,7 @@ const KONFIG = {
   WAREK_EMAIL: 'warek.kemahasiswaan@esaunggul.ac.id',
   WAREK_NAMA: 'Dr. Mury Kuswari',
   WAREK_SAPAAN: 'Pak Dr. Mury Kuswari',            // sapaan di beranda setelah login
+  WAREK_NAMA_TTD: 'Dr. Mury Kuswari, S.Pd., M.Si',  // nama & gelar pada tanda tangan elektronik
   // Kotak email yang dipindai untuk undangan (file PemindaiEmail.gs).
   // Akun ini otomatis diberi akses edit ke database saat setup().
   EMAIL_UNDANGAN: 'mury@esaunggul.ac.id',
@@ -93,7 +94,8 @@ function setup() {
       warekEmail: KONFIG.WAREK_EMAIL,
       office: 'Ruang Wakil Rektor, Lt. 2, Kampus Kebon Jeruk',
       serviceHours: 'Senin–Jumat, 09.00–16.00 WIB',
-      minNoticeDays: 1
+      minNoticeDays: 1,
+      tteDelegate: true
     }, st));
   }
   const users = readAll_('users');
@@ -104,7 +106,7 @@ function setup() {
     created.push('ADMIN  : ' + adminEmail);
   }
   if (KONFIG.WAREK_EMAIL && !users.some(function (u) { return u.role === 'warek'; })) {
-    upsert_('users', newUser_({ role: 'warek', name: KONFIG.WAREK_NAMA, email: KONFIG.WAREK_EMAIL.toLowerCase(), unit: 'Rektorat Universitas Esa Unggul', jabatan: 'Wakil Rektor Bidang Kemahasiswaan', greet: KONFIG.WAREK_SAPAAN }));
+    upsert_('users', newUser_({ role: 'warek', name: KONFIG.WAREK_NAMA, email: KONFIG.WAREK_EMAIL.toLowerCase(), unit: 'Rektorat Universitas Esa Unggul', jabatan: 'Wakil Rektor Bidang Kemahasiswaan', greet: KONFIG.WAREK_SAPAAN, signName: KONFIG.WAREK_NAMA_TTD }));
     created.push('WAREK  : ' + KONFIG.WAREK_EMAIL);
   }
   const pemindai = String(KONFIG.EMAIL_UNDANGAN || '').trim().toLowerCase();
@@ -112,6 +114,9 @@ function setup() {
   if (pemindai && pemindai !== pemilik) {
     try { ss.addEditor(pemindai); Logger.log('Akses edit database diberikan ke ' + pemindai + ' (untuk pemindai email).'); }
     catch (e) { Logger.log('Catatan: gagal membagikan database ke ' + pemindai + ' — bagikan manual sebagai Editor. ' + e); }
+    // folder berkas (lembar pengesahan, QR) dibaca pemindai saat mengirim balasan dari Gmail WR
+    try { DriveApp.getFolderById(props.getProperty('FOLDER_ID')).addViewer(pemindai); }
+    catch (e) { Logger.log('Catatan: gagal membagikan folder berkas ke ' + pemindai + ' — bagikan manual sebagai Viewer. ' + e); }
   }
   Logger.log('Database  : ' + ss.getUrl());
   Logger.log('DB_ID     : ' + ss.getId() + '   ← salin ke PemindaiEmail.gs bila pemindai dipasang di akun lain');
@@ -273,6 +278,8 @@ function apiSave(token, col, item) {
       merged.email = email;
     } else {
       merged = item;
+      // jangan menimpa status balasan yang sudah diproses pemindai (cegah kirim ganda)
+      if (col === 'inbox' && existing && existing.reply && item.reply && existing.reply.queuedAt === item.reply.queuedAt && existing.reply.status !== 'antre') merged.reply = existing.reply;
     }
   } else {
     if (col === 'users') {
@@ -325,6 +332,7 @@ function apiSaveSettings(token, obj) {
   const cur = readSettings_();
   Object.keys(obj || {}).forEach(function (k) {
     if (k === 'id') return;
+    if (k === 'tteDelegate') { if (u.role === 'warek') cur[k] = obj[k] !== false; return; }   // hanya WR yang memberi/mencabut mandat TTE
     if (u.role !== 'admin' && k.indexOf('seen_') !== 0) return;   // WR hanya menyimpan status baca notifikasi
     cur[k] = obj[k];
   });
@@ -351,9 +359,12 @@ function apiUpload(token, name, mime, b64) {
 /** Wakil Rektor membubuhkan TTE (wajib konfirmasi kata sandi). */
 function apiSignDoc(token, docId, passHash, docNo) {
   const u = me_(token);
-  if (u.role !== 'warek') throw new Error('Tanda tangan elektronik hanya dapat dibubuhkan oleh Wakil Rektor.');
+  const delegasi = readSettings_().tteDelegate !== false;
+  if (!(u.role === 'warek' || (u.role === 'admin' && delegasi))) throw new Error(u.role === 'admin' ? 'Wakil Rektor menonaktifkan pembubuhan TTE oleh admin.' : 'Tanda tangan elektronik hanya dapat dibubuhkan oleh Wakil Rektor.');
   const full = findById_('users', u.id);
   if (!full || !passHash || full.passHash !== passHash) throw new Error('Kata sandi salah. Tanda tangan dibatalkan.');
+  const wr = u.role === 'warek' ? full : readAll_('users').filter(function (x) { return x.role === 'warek'; })[0];
+  if (!wr) throw new Error('Akun Wakil Rektor belum ada.');
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   let d, sig;
   try {
@@ -369,11 +380,12 @@ function apiSignDoc(token, docId, passHash, docNo) {
     const now = new Date().toISOString();
     sig = {
       id: 'tte_' + Utilities.getUuid().slice(0, 12), code: newTteCode_(), docId: d.id, docTitle: d.title, docType: d.type || '', docFrom: d.from || '',
-      docNo: String(docNo || '').slice(0, 80), signerName: full.name, signerTitle: full.jabatan || 'Wakil Rektor Bidang Kemahasiswaan', signerEmail: full.email,
+      docNo: String(docNo || '').slice(0, 80), signerName: wr.signName || KONFIG.WAREK_NAMA_TTD || wr.name, signerTitle: wr.jabatan || 'Wakil Rektor Bidang Kemahasiswaan', signerEmail: wr.email,
+      actorName: full.name, actorRole: full.role, actorEmail: full.email,
       signedAt: now, files: files, status: 'valid', createdAt: now, updatedAt: now
     };
     sig.seal = tteSeal_(sig);
-    Object.assign(d, { status: 'ditandatangani', signedAt: now, signedBy: full.name, tteId: sig.id, tteCode: sig.code, docNo: sig.docNo, updatedAt: now });
+    Object.assign(d, { status: 'ditandatangani', signedAt: now, signedBy: full.role === 'admin' ? full.name + ' (a.n. ' + sig.signerName + ')' : sig.signerName, tteId: sig.id, tteCode: sig.code, docNo: sig.docNo, updatedAt: now });
   } finally { lock.releaseLock(); }
   upsert_('signatures', sig);
   upsert_('documents', d);
@@ -388,7 +400,8 @@ function apiVerifyTte(code) {
   return {
     found: true, sealOk: s.seal === tteSeal_(s), status: s.status, code: s.code, docTitle: s.docTitle, docType: s.docType, docFrom: s.docFrom,
     docNo: s.docNo, signerName: s.signerName, signerTitle: s.signerTitle, signedAt: s.signedAt, files: s.files || [],
-    revokedAt: s.revokedAt || '', revokeReason: s.revokeReason || ''
+    revokedAt: s.revokedAt || '', revokeReason: s.revokeReason || '',
+    actorName: s.actorRole === 'admin' ? s.actorName : '', actorRole: s.actorRole || 'warek'
   };
 }
 /** Cabut TTE (WR atau admin). Kode tetap tercatat dengan status DICABUT. */
@@ -405,7 +418,7 @@ function apiRevokeTte(token, id, reason) {
 }
 // Harus identik dengan ttePayload() di index.html
 function ttePayload_(s) {
-  return [s.code, s.docId, s.docTitle, s.docNo || '', s.signerName, s.signerTitle, s.signedAt, (s.files || []).map(function (f) { return f.hash; }).join(',')].join('|');
+  return [s.code, s.docId, s.docTitle, s.docNo || '', s.signerName, s.signerTitle, s.signedAt, (s.files || []).map(function (f) { return f.hash; }).join(','), s.actorName || ''].join('|');
 }
 function tteSeal_(s) {
   const props = PropertiesService.getScriptProperties();
@@ -426,6 +439,20 @@ function newTteCode_() {
 }
 function hex_(bytes) { return bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join(''); }
 
+/** Simpan Lembar Pengesahan (HTML → PDF) ke Drive; dipakai sebagai lampiran balasan email. */
+function apiSavePdf(token, name, html) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  if (String(html || '').length > 2000000) throw new Error('Dokumen terlalu besar.');
+  const safe = String(name || 'Dokumen').replace(/[^\w.\- ]+/g, '_').slice(0, 120);
+  const pdf = Utilities.newBlob(String(html), 'text/html', safe + '.html').getAs('application/pdf').setName(safe + '.pdf');
+  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
+  const it = root.getFoldersByName('Lembar Pengesahan TTE');
+  const folder = it.hasNext() ? it.next() : root.createFolder('Lembar Pengesahan TTE');
+  const file = folder.createFile(pdf);
+  try { file.setSharing(DriveApp.Access.DOMAIN_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { /* kebijakan domain */ }
+  return { id: file.getId(), name: safe + '.pdf', url: file.getUrl() };
+}
 /** Kirim email (dan undangan Google Calendar bila msg.calendar diisi). */
 function apiNotify(token, msg) {
   const u = me_(token);

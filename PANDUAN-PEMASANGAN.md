@@ -49,6 +49,7 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
 5. Di `Code.gs`, sesuaikan bagian **KONFIGURASI**:
    - `WAREK_EMAIL`: email Google Calendar Wakil Rektor.
    - `WAREK_NAMA` / `WAREK_SAPAAN`: nama dan sapaan WR di beranda (bawaan: *Dr. Mury Kuswari* / *Pak Dr. Mury Kuswari*).
+   - `WAREK_NAMA_TTD`: nama dan gelar pada tanda tangan elektronik (bawaan: *Dr. Mury Kuswari, S.Pd., M.Si*). Setelah terpasang, nama ini dapat diubah WR di *Profil Saya*.
    - `SANDI_AWAL`: kata sandi awal akun admin & WR (wajib diganti setelah masuk pertama kali).
    - `CALENDAR_ID` (opsional): ID kalender bersama bila tidak ingin memakai kalender utama.
    - `EMAIL_UNDANGAN`: kotak email yang dipindai untuk undangan (bawaan: `mury@esaunggul.ac.id`). Akun ini otomatis diberi akses edit ke database saat `setup`.
@@ -65,7 +66,24 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
 
 > **Memperbarui aplikasi:** setelah mengubah kode, pilih **Deploy → Manage deployments → ✏️ → Version: New version → Deploy**. URL tetap sama.
 
-### Undangan dari Email (pemindai Gmail)
+### Undangan & Permintaan TTD dari Email (pemindai Gmail)
+
+Selain undangan, email **permintaan tanda tangan** ke mury@esaunggul.ac.id juga masuk otomatis, misalnya "Permohonan tanda tangan sertifikat", "mohon pengesahan", atau "TTD SK". Email ini tampil di menu **Undangan & TTD Email** dengan tanda *Permintaan TTD*, lengkap dengan lampirannya (maks. 10 berkas).
+1. **Tanda Tangani & Balas**: lampiran otomatis menjadi berkas TTE. Sertifikat dengan banyak berkas otomatis dipecah satu QR per berkas. Masukkan kata sandi, lalu tanda tangani.
+2. **Balas & Kirim**: sistem menyusun **balasan formal** sesuai pengirim:
+   - instansi/organisasi → "Yth. [nama instansi]";
+   - dosen/perorangan → "Yth. Bapak/Ibu …";
+   - mahasiswa → "Yth. Saudara/Saudari …".
+   Balasan berisi kode dan tautan verifikasi. Draf dapat disunting sebelum dikirim.
+3. Balasan dikirim **dari mury@esaunggul.ac.id sebagai balasan pada percakapan email aslinya** (paling lambat ±5 menit). Lampirannya **Lembar Pengesahan (PDF)** dan **QR TTE (PNG)**. Status di dashboard berubah menjadi *Balasan terkirim*.
+4. Bila dokumen perlu diperbaiki, pilih **Kembalikan**. Sistem menyusun surat balasan formal berisi perbaikan yang diperlukan.
+5. Saat memvalidasi undangan, centang **"Balas pengundang dengan surat konfirmasi kehadiran"** untuk mengirim konfirmasi kehadiran yang formal.
+
+Semua draf balasan memakai susunan surat dinas: sapaan "Yth.", "Dengan hormat,", rujukan surat pengirim, isi, kalimat penutup, dan "Hormat kami," dengan nama dan gelar WR. Jika dikirim admin, susunannya menjadi "a.n. Wakil Rektor Bidang Kemahasiswaan" beserta nama admin.
+
+> Pemindai versi baru berjalan **setiap 5 menit**. Jika versi lama sudah terpasang, tempel ulang `PemindaiEmail.gs`, lalu jalankan `pasangPemindaiEmail` sekali lagi. Jalankan juga `setup` sekali lagi di proyek dashboard agar folder berkas dibagikan ke akun pemindai.
+
+#### Langkah pemasangan pemindai
 
 Fitur ini membaca email masuk di **mury@esaunggul.ac.id** setiap 15 menit. Email berupa surat undangan, permohonan narasumber/sambutan, audiensi, rapat, atau undangan kalender (Google Calendar/Outlook) akan muncul di menu **Undangan Email** dengan status *Perlu validasi*. Tanggal, jam, tempat, dan tautan Zoom/Meet dibaca otomatis. Agenda baru dibuat setelah **admin atau Wakil Rektor menekan "Validasi & Jadwalkan"**.
 
@@ -133,7 +151,9 @@ Email undangan ke mury@esaunggul.ac.id
 
 Wakil Rektor dapat menandatangani berkas secara elektronik sebagai pengganti tanda tangan basah.
 
-**Menandatangani** (akun Wakil Rektor): buka *Berkas & Tanda Tangan* → **Tanda Tangani (TTE)**. Isi nomor surat bila ada, masukkan **kata sandi akun** sebagai konfirmasi, centang pernyataan persetujuan, lalu klik **Tanda Tangani Secara Elektronik**. Sistem akan:
+Nama pada TTE: **Dr. Mury Kuswari, S.Pd., M.Si** (dapat diubah WR di *Profil Saya → Nama & gelar pada tanda tangan elektronik*).
+
+**Menandatangani** (akun Wakil Rektor, atau admin atas mandat): buka *Berkas & Tanda Tangan* → **Tanda Tangani (TTE)**. Isi nomor surat bila ada, masukkan **kata sandi akun** sebagai konfirmasi, centang pernyataan persetujuan, lalu klik **Tanda Tangani Secara Elektronik**. Sistem akan:
 1. membuat **kode TTE unik**, mis. `UEU-TTE-2026-7KQ2M9XA`;
 2. menghitung **sidik jari SHA-256** setiap lampiran digital, sehingga perubahan berkas sekecil apa pun dapat diketahui;
 3. mengunci data tersebut dengan **segel HMAC-SHA256** memakai kunci rahasia yang tersimpan di server (Script Properties `TTE_SECRET`). Data yang diubah langsung di spreadsheet akan terdeteksi sebagai **TIDAK SAH**;
@@ -151,7 +171,13 @@ Wakil Rektor dapat menandatangani berkas secara elektronik sebagai pengganti tan
 - ⚠️ **TANDA TANGAN DICABUT**: dicabut oleh WR/admin, beserta alasannya.
 - **Cocokkan berkas**: penerima dapat memilih berkas yang ia terima untuk dibandingkan sidik jarinya dengan berkas asli. Pemeriksaan berjalan di perangkat penerima, berkas tidak diunggah.
 
-**Aturan keamanan:** hanya akun Wakil Rektor yang dapat membubuhkan TTE, dan wajib dengan kata sandi. Data TTE tidak dapat dibuat atau dihapus lewat jalur lain, hanya dapat **dicabut**. Admin tetap dapat mencatat **TTD basah** untuk berkas yang ditandatangani manual.
+**TTE oleh admin (mandat Wakil Rektor).** Admin rektorat dapat membubuhkan TTE atas nama Wakil Rektor untuk mengesahkan sertifikat atau surat yang dibuat sekretariat.
+- *Tambah Berkas* → unggah satu atau banyak berkas. Centang **"Satu berkas = satu dokumen"** untuk sertifikat atau piagam peserta, sehingga setiap berkas mendapat QR sendiri. Lalu klik **Simpan & Tanda Tangani**.
+- **Tanda Tangani Massal** di halaman Berkas untuk mengesahkan banyak berkas yang menunggu sekaligus. Bila diisi awalan nomor, nomor urut ditambahkan otomatis (‑001, ‑002, …).
+- Nama penanda tangan tetap Wakil Rektor. Nama admin pembubuh **tercatat dan tampil** di halaman verifikasi ("Dibubuhkan oleh … atas mandat penanda tangan").
+- WR dapat **mencabut mandat** kapan saja di *Profil Saya → Izinkan admin rektorat membubuhkan TTE atas nama saya*. Hanya akun WR yang dapat mengubah pengaturan ini.
+
+**Aturan keamanan:** TTE hanya dapat dibubuhkan oleh Wakil Rektor atau admin yang diberi mandat, dan selalu wajib dengan kata sandi. Data TTE tidak dapat dibuat atau dihapus lewat jalur lain, hanya dapat **dicabut**. Admin tetap dapat mencatat **TTD basah** untuk berkas yang ditandatangani manual.
 
 > **Catatan hukum.** TTE ini termasuk *tanda tangan elektronik tidak tersertifikasi*. Menurut Pasal 11 UU ITE dan PP No. 71 Tahun 2019, tanda tangan semacam ini tetap memiliki kekuatan hukum selama memenuhi syaratnya: terkait hanya dengan penanda tangan, berada dalam kuasa penanda tangan, serta perubahan tanda tangan dan dokumen dapat diketahui. Sistem ini dirancang memenuhi syarat-syarat tersebut, dan cocok untuk surat internal, rekomendasi, pengesahan proposal, dan sejenisnya. Untuk dokumen yang memerlukan kekuatan pembuktian tertinggi (kontrak dengan pihak luar, ijazah, dokumen ke kementerian), gunakan **TTE tersertifikasi** dari Penyelenggara Sertifikasi Elektronik (PSrE) berinduk Kominfo, misalnya BSrE–BSSN. Sebaiknya terbitkan juga **SK/Peraturan Rektor** yang menetapkan TTE ber-QR ini sebagai pengganti tanda tangan basah di lingkungan UEU.
 

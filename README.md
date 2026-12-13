@@ -4,8 +4,8 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 
 - `index.html`: aplikasi lengkap. Buka langsung di browser untuk Mode Demo.
 - `apps-script/`: backend Google Apps Script (Google Sheets, Gmail, Google Calendar, Drive).
-- `apps-script/PemindaiEmail.gs`: email undangan yang masuk ke mury@esaunggul.ac.id otomatis tampil di menu *Undangan Email*, lalu divalidasi admin/WR menjadi agenda.
-- Tanda tangan elektronik (TTE): QR berlogo Esa Unggul + halaman verifikasi publik sebagai pengganti tanda tangan basah. Contoh: `contoh-TTE-UEU-TTE-2026-DEMO0001.png`.
+- `apps-script/PemindaiEmail.gs`: email undangan dan permintaan tanda tangan yang masuk ke mury@esaunggul.ac.id otomatis tampil di dashboard. Undangan divalidasi menjadi agenda; permintaan TTD langsung ditandatangani (TTE). Setelah itu dibalas dengan surat formal dari Gmail WR.
+- Tanda tangan elektronik (TTE): QR berlogo Esa Unggul + halaman verifikasi publik sebagai pengganti tanda tangan basah, atas nama Dr. Mury Kuswari, S.Pd., M.Si. Admin dapat membubuhkan TTE atas mandat WR (sertifikat massal). Contoh: `contoh-TTE-UEU-TTE-2026-DEMO0001.png`.
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.
