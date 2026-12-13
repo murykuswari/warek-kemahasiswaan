@@ -917,17 +917,17 @@ function viewLogin(){
         <h2>Daftar akun pemohon</h2><p class="sub">Untuk dosen, mahasiswa, dan pihak luar. Biodata dengan email aktif wajib diisi — konfirmasi jadwal dikirim ke email ini.</p>
         <form id="fReg" onsubmit="event.preventDefault();doRegister()">
           <div class="field"><label>Saya mendaftar sebagai <span class="req">*</span></label>
-            <select class="input" name="role" onchange="regRoleChange(this.value)"><option value="mahasiswa">Mahasiswa Universitas Esa Unggul</option><option value="dosen">Dosen / Tenaga Kependidikan</option><option value="eksternal">Pihak Luar (instansi / mitra / tamu)</option></select></div>
+            <select class="input" name="role" onchange="regRoleChange(this.value)"><option value="mahasiswa">Mahasiswa Universitas Esa Unggul</option><option value="dosen">Dosen / Tenaga Kependidikan / Biro</option><option value="eksternal">Pihak Luar / Mitra (instansi, perusahaan, tamu)</option></select></div>
           <div class="field"><label>Nama lengkap <span class="req">*</span></label><input class="input" name="name" autocomplete="name"></div>
           <div class="f2">
             <div class="field"><label>Email aktif <span class="req">*</span></label><input class="input" name="email" type="email" autocomplete="email"></div>
             <div class="field"><label>No. HP / WhatsApp <span class="req">*</span></label><input class="input" name="phone" inputmode="tel" placeholder="08xx-xxxx-xxxx"></div>
           </div>
+          <div class="field"><label id="lblUnit">Program Studi / Fakultas / Biro / Instansi <span class="req">*</span></label><input class="input" name="unit" id="regUnit" placeholder="mis. S1 Manajemen — Fakultas Ekonomi & Bisnis"><span class="hint">Isi prodi/fakultas, biro/unit kerja, atau nama instansi/mitra.</span></div>
           <div class="f2">
             <div class="field"><label id="lblId">NIM <span class="req">*</span></label><input class="input" name="identityNo"></div>
-            <div class="field"><label id="lblUnit">Program Studi / Fakultas <span class="req">*</span></label><input class="input" name="unit"></div>
+            <div class="field"><label id="lblJab">Jabatan / Organisasi</label><input class="input" name="jabatan" id="regJab" placeholder="mis. Ketua HIMA, Pengurus UKM"></div>
           </div>
-          <div class="field"><label id="lblJab">Jabatan / Organisasi</label><input class="input" name="jabatan" placeholder="mis. Ketua HIMA, Pengurus UKM"></div>
           <div class="f2">
             <div class="field"><label>Kata sandi <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="new-password"><span class="hint">Minimal 6 karakter.</span></div>
             <div class="field"><label>Ulangi kata sandi <span class="req">*</span></label><input class="input" name="pass2" type="password" autocomplete="new-password"></div>
@@ -938,7 +938,9 @@ function viewLogin(){
   </div>`;
 }
 function regRoleChange(r){
-  const m = {mahasiswa:['NIM','Program Studi / Fakultas','Jabatan / Organisasi'], dosen:['NIDN / NIP','Fakultas / Unit Kerja','Jabatan'], eksternal:['NIK / No. Identitas','Instansi / Organisasi','Jabatan di Instansi']}[r];
+  const m = {mahasiswa:['NIM','Program Studi / Fakultas / Biro / Instansi','Jabatan / Organisasi'], dosen:['NIDN / NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], eksternal:['NIK / No. Identitas','Program Studi / Fakultas / Biro / Instansi','Jabatan di Instansi']}[r];
+  $('#regJab').placeholder = {mahasiswa:'mis. Ketua HIMA, Pengurus UKM', dosen:'mis. Kepala Biro, Dosen Pembina', eksternal:'mis. Manajer Kemitraan, Direktur'}[r];
+  $('#regUnit').placeholder = {mahasiswa:'mis. S1 Manajemen — Fakultas Ekonomi & Bisnis', dosen:'mis. Fakultas Ilmu Komputer atau Biro Kemahasiswaan', eksternal:'mis. PT Mitra Edukasi Nusantara, Dinas Pendidikan DKI'}[r];
   $('#lblId').innerHTML = m[0] + (r==='eksternal'?'':' <span class="req">*</span>'); $('#lblUnit').innerHTML = m[1] + ' <span class="req">*</span>'; $('#lblJab').innerHTML = m[2] + (r==='eksternal'?' <span class="req">*</span>':'');
 }
 async function doLogin(){
@@ -980,7 +982,7 @@ const userById = id => S().users.find(u => u.id === id);
 const profileMissing = u => {
   const miss = [];
   if (!u.name) miss.push('Nama'); if (!emailOk(u.email)) miss.push('Email'); if (!u.phone) miss.push('No. HP');
-  if (!u.unit) miss.push(u.role==='eksternal'?'Instansi':'Unit/Prodi'); if (u.role!=='eksternal' && !u.identityNo) miss.push(u.role==='mahasiswa'?'NIM':'NIDN/NIP');
+  if (!u.unit) miss.push('Prodi/Fakultas/Biro/Instansi'); if (u.role!=='eksternal' && !u.identityNo) miss.push(u.role==='mahasiswa'?'NIM':'NIDN/NIP');
   if (u.role==='eksternal' && !u.jabatan) miss.push('Jabatan');
   return miss;
 };
@@ -1359,7 +1361,7 @@ function reqDetail(id){
     ${r.adminNote && ['revisi','ditolak'].includes(r.status) ? `<div class="notebox" style="margin-bottom:16px"><b>Catatan:</b> ${esc(r.adminNote)}</div>`:''}
     <div class="sec"><h4>Biodata pemohon</h4><div class="row" style="margin-bottom:12px">${avatar(r.applicant.name)}<div><div class="b">${esc(r.applicant.name)}</div><div class="small muted">${esc(r.applicant.jabatan||'')}</div></div><span class="right">${roleBadge(r.applicant.role)}</span></div>
       <dl class="dl"><dt>Email</dt><dd><a href="mailto:${esc(r.applicant.email)}">${esc(r.applicant.email)}</a></dd><dt>No. HP</dt><dd>${esc(r.applicant.phone)}</dd>
-      <dt>${r.applicant.role==='mahasiswa'?'NIM':r.applicant.role==='dosen'?'NIDN/NIP':'No. identitas'}</dt><dd>${esc(r.applicant.identityNo||'-')}</dd><dt>${r.applicant.role==='eksternal'?'Instansi':'Unit / Prodi'}</dt><dd>${esc(r.applicant.unit)}</dd></dl></div>
+      <dt>${r.applicant.role==='mahasiswa'?'NIM':r.applicant.role==='dosen'?'NIDN/NIP':'No. identitas'}</dt><dd>${esc(r.applicant.identityNo||'-')}</dd><dt>Prodi / Biro / Instansi</dt><dd>${esc(r.applicant.unit)}</dd></dl></div>
     <div class="sec"><h4>Detail pengajuan</h4><dl class="dl">
       <dt>Jenis</dt><dd>${esc(t?t.title:r.category)}</dd>
       <dt>Waktu diminta</dt><dd>${r.date?`${fmtD(r.date)}, ${r.start}–${r.end} WIB`:'—'} ${r.slotId?'<span class="badge tone-green">Slot tersedia</span>':r.date?'<span class="badge tone-gray">Usulan pemohon</span>':''}</dd>
@@ -1650,7 +1652,7 @@ VIEWS.users = () => {
   const q = st.userQ.toLowerCase(); const list = S().users.filter(u => !q || (u.name+u.email+u.unit).toLowerCase().includes(q)).sort((a,b) => Object.keys(ROLES).indexOf(a.role)-Object.keys(ROLES).indexOf(b.role) || a.name.localeCompare(b.name));
   return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari nama, email, unit…" value="${esc(st.userQ)}" oninput="st.userQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengguna"></div>
     <div class="row small">${Object.entries(ROLES).map(([k,r])=>`<span class="badge tone-${r.tone}">${r.label}: ${S().users.filter(u=>u.role===k).length}</span>`).join('')}</div><div class="grow"></div><button class="btn btn-primary" onclick="userForm()">${ic('plus')}Tambah Pengguna</button></div>
-  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Unit / Instansi</th><th>Kontak</th><th>Pengajuan</th><th>Status</th></tr></thead><tbody>
+  <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Prodi / Biro / Instansi</th><th>Kontak</th><th>Pengajuan</th><th>Status</th></tr></thead><tbody>
   ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm')}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td>${roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
   </tbody></table></div></div>`;
 };
@@ -1659,7 +1661,7 @@ function userForm(id){
   modal({title: id?'Ubah Pengguna':'Tambah Pengguna', body:`<form id="fUsr" onsubmit="event.preventDefault()">
     <div class="f2"><div class="field"><label>Nama lengkap <span class="req">*</span></label><input class="input" name="name" value="${esc(u.name)}"></div><div class="field"><label>Peran <span class="req">*</span></label><select class="input" name="role" ${id===me().id?'disabled':''}>${Object.entries(ROLES).map(([k,r])=>`<option value="${k}" ${u.role===k?'selected':''}>${r.label}</option>`).join('')}</select></div></div>
     <div class="f2"><div class="field"><label>Email <span class="req">*</span></label><input class="input" name="email" type="email" value="${esc(u.email)}">${id?'<span class="hint">Jika email diganti, isi juga kata sandi baru.</span>':''}</div><div class="field"><label>No. HP</label><input class="input" name="phone" value="${esc(u.phone)}"></div></div>
-    <div class="f2"><div class="field"><label>Unit / instansi</label><input class="input" name="unit" value="${esc(u.unit)}"></div><div class="field"><label>Jabatan</label><input class="input" name="jabatan" value="${esc(u.jabatan)}"></div></div>
+    <div class="f2"><div class="field"><label>Program Studi / Fakultas / Biro / Instansi</label><input class="input" name="unit" value="${esc(u.unit)}"></div><div class="field"><label>Jabatan</label><input class="input" name="jabatan" value="${esc(u.jabatan)}"></div></div>
     <div class="f2"><div class="field"><label>NIM / NIDN / No. identitas</label><input class="input" name="identityNo" value="${esc(u.identityNo)}"></div><div class="field"><label>${id?'Atur ulang kata sandi':'Kata sandi awal <span class="req">*</span>'}</label><input class="input" name="pass" type="text" placeholder="${id?'Kosongkan jika tidak diubah':'Minimal 6 karakter'}" autocomplete="off"></div></div>
     ${id && id!==me().id ? `<label class="check"><input type="checkbox" name="active" ${u.active!==false?'checked':''}>Akun aktif (dapat masuk)</label>`:''}
   </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bUsr" onclick="saveUser('${id||''}')">Simpan</button>`});
@@ -1720,7 +1722,7 @@ function resetDemo(){ confirmBox('Reset data contoh?', 'Semua data di browser in
 /* ---- Profil / Biodata ---- */
 VIEWS.profile = () => {
   const u = me(); const miss = isStaff() ? [] : profileMissing(u);
-  const L = {mahasiswa:['NIM','Program Studi / Fakultas','Jabatan / Organisasi'], dosen:['NIDN / NIP','Fakultas / Unit Kerja','Jabatan'], eksternal:['NIK / No. Identitas','Instansi / Organisasi','Jabatan di Instansi'], admin:['NIP','Unit Kerja','Jabatan'], warek:['NIP','Unit Kerja','Jabatan']}[u.role];
+  const L = {mahasiswa:['NIM','Program Studi / Fakultas / Biro / Instansi','Jabatan / Organisasi'], dosen:['NIDN / NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], eksternal:['NIK / No. Identitas','Program Studi / Fakultas / Biro / Instansi','Jabatan di Instansi'], admin:['NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], warek:['NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan']}[u.role];
   return `<div class="grid g-main"><div class="card"><div class="card-h">${avatar(u.name)}<div><h3>${esc(u.name)}</h3><div class="sub">${esc(ROLES[u.role].label)} · terdaftar ${fmtDT(u.createdAt)}</div></div></div><div class="card-b">
     ${miss.length?`<div class="alert warn">${ic('alert')}<div>Lengkapi: <b>${miss.join(', ')}</b>. Biodata lengkap wajib sebelum mengajukan.</div></div>`:(!isStaff()?`<div class="alert ok">${ic('checkc')}<div>Biodata lengkap. Konfirmasi jadwal akan dikirim ke <b>${esc(u.email)}</b>.</div></div>`:'')}
     <form id="fPro" onsubmit="event.preventDefault();saveProfile()">
@@ -1807,7 +1809,7 @@ VIEWS.new = () => {
     const s = d.timeMode==='slot' ? S().slots.find(x=>x.id===d.slotId) : null;
     const when = d.timeMode==='slot' && s ? `${fmtD(s.date)}, ${s.start}–${s.end} WIB (slot tersedia)` : d.timeMode==='usul' ? `${fmtD(d.date)}, ${d.start}–${d.end} WIB (usulan)` : 'Tanpa pertemuan — titip berkas';
     const u = me(); const t = REQ_TYPES.find(x=>x.id===d.category);
-    body = `<div class="grid g-2"><div><div class="sec"><h4>Biodata pemohon</h4><dl class="dl"><dt>Nama</dt><dd>${esc(u.name)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd><dt>No. HP</dt><dd>${esc(u.phone)}</dd><dt>Status</dt><dd>${esc(ROLES[u.role].label)}</dd><dt>Unit / instansi</dt><dd>${esc(u.unit)}</dd></dl><a class="small" style="cursor:pointer" onclick="go('profile')">Ubah biodata</a></div></div>
+    body = `<div class="grid g-2"><div><div class="sec"><h4>Biodata pemohon</h4><dl class="dl"><dt>Nama</dt><dd>${esc(u.name)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd><dt>No. HP</dt><dd>${esc(u.phone)}</dd><dt>Status</dt><dd>${esc(ROLES[u.role].label)}</dd><dt>Prodi / Biro / Instansi</dt><dd>${esc(u.unit)}</dd></dl><a class="small" style="cursor:pointer" onclick="go('profile')">Ubah biodata</a></div></div>
       <div><div class="sec"><h4>Pengajuan</h4><dl class="dl"><dt>Jenis</dt><dd>${esc(t.title)}</dd><dt>Judul</dt><dd>${esc(d.title)}</dd><dt>Waktu</dt><dd>${when}</dd>${d.location?`<dt>Lokasi</dt><dd>${esc(d.location)}</dd>`:''}${d.expectedRole?`<dt>Peran WR</dt><dd>${esc(d.expectedRole)}</dd>`:''}<dt>Peserta</dt><dd>${esc(d.participants)} orang</dd><dt>Berkas</dt><dd>${st.tmpFiles.length} berkas${st.tmpFiles.some(f=>f.needSign)?' ('+st.tmpFiles.filter(f=>f.needSign).length+' perlu TTD)':''}</dd></dl></div></div></div>
       <div class="sec"><h4>Uraian keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(d.purpose).replace(/\n/g,'<br>')}</div></div>
       <label class="check" id="agreeBox"><input type="checkbox" id="agree" ${d.agree?'checked':''} onchange="st.wiz.data.agree=this.checked"><span>Saya menyatakan data yang diisi benar, dan bersedia menerima konfirmasi jadwal melalui email <b>${esc(u.email)}</b> serta undangan Google Calendar.</span></label><div id="agreeErr"></div>`;
