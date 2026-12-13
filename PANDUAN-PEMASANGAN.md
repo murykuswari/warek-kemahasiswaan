@@ -96,6 +96,10 @@ Admin                ▼
 
 **Dosen / Mahasiswa / Pihak Luar**: biodata, jadwal tersedia, formulir pengajuan 4 langkah, pelacakan status (Diajukan → Verifikasi → Keputusan → Terjadwal), notifikasi, perbaikan & pengiriman ulang jika diminta revisi, tombol tambah ke Google Calendar.
 
+## Privasi jadwal Wakil Rektor
+
+Pemohon (mahasiswa, dosen, pihak luar) hanya melihat **jam yang sudah terisi** sebagai "Sudah ada agenda". Judul, tempat, dan peserta kegiatan tidak pernah dikirim ke mereka. Saat menambah atau mengubah agenda, admin dapat memilih **keterangan umum** yang boleh dilihat pemohon, misalnya Mengajar, Rapat Pimpinan, Meeting Biro, Rapat Koordinasi, Tugas Luar Kampus, Dinas Luar Kota, Menerima Tamu, Kegiatan Kemahasiswaan, Bimbingan Mahasiswa, Ujian / Sidang, Acara Seremonial, atau Tidak di Kantor. Admin juga bisa mengisi keterangan sendiri (maks. 40 karakter). Jika pemohon mengusulkan waktu yang bentrok, sistem memberi peringatan.
+
 ## Keamanan & privasi
 
 - Kata sandi disimpan dalam bentuk hash SHA-256, bukan teks asli.

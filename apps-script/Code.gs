@@ -228,6 +228,9 @@ function apiGetData(token) {
     COLLECTIONS.forEach(function (c) { data[c] = []; });
     data.users = [strip_(u)];
     data.slots = readAll_('slots').filter(function (s) { return s.status === 'tersedia' && s.date >= today; });
+    // Waktu terisi: hanya jam + keterangan umum (opsional). Judul, tempat, dan peserta TIDAK dikirim ke pemohon.
+    data.busy = readAll_('agenda').filter(function (a) { return a.status === 'terjadwal' && a.date >= today; })
+      .map(function (a) { return { id: a.id, date: a.date, start: a.start, end: a.end, label: String(a.publicLabel || '').slice(0, 40) }; });
     data.requests = readAll_('requests').filter(function (r) { return r.userId === u.id; });
     data.notifications = readAll_('notifications').filter(function (n) { return n.userId === u.id; });
     data.settings = {};

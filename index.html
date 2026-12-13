@@ -282,7 +282,8 @@ textarea.input{min-height:90px;resize:vertical}
 .legend i{width:10px;height:10px;border-radius:3px}
 
 /* slots */
-.slot-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.slot-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.slot .tm{white-space:nowrap}.slot small{text-align:right;line-height:1.3}
 .slot-day{border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
 .slot-day h4{margin:0;padding:10px 14px;font-size:13px;background:#FAFBFD;border-bottom:1px solid var(--line-2);display:flex;justify-content:space-between;align-items:center}
 .slot-list{padding:10px;display:flex;flex-direction:column;gap:8px}
@@ -291,6 +292,8 @@ textarea.input{min-height:90px;resize:vertical}
 .slot.taken{background:var(--gray-50);border-color:var(--line);color:#94A3B8;cursor:default;text-decoration:line-through}
 .slot.closed{background:#fff;border-style:dashed;border-color:var(--line);color:var(--muted)}
 .slot.sel{border-color:var(--blue);background:var(--blue-50);color:var(--blue-700);box-shadow:0 0 0 3px rgba(8,118,185,.15)}
+.slot.busy{background:#F1F4F8;border-color:#E2E8F0;color:#475569;cursor:default}.slot.busy:hover{border-color:#E2E8F0}.slot.busy small{color:#475569;font-weight:700}
+.slot-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;font-weight:600;color:var(--ink-2);margin-bottom:14px}.slot-legend i{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
 .slot small{font-weight:600;color:var(--muted);margin-left:auto;font-size:11px}
 
 /* documentation gallery */
@@ -444,6 +447,7 @@ const RSTAT = {
 };
 const ASTAT = {terjadwal:{label:'Terjadwal', tone:'blue'}, selesai:{label:'Selesai', tone:'green'}, dibatalkan:{label:'Dibatalkan', tone:'gray'}};
 const DSTAT = {menunggu:{label:'Menunggu TTD', tone:'amber'}, ditandatangani:{label:'Sudah Ditandatangani', tone:'green'}, dikembalikan:{label:'Dikembalikan', tone:'red'}, diambil:{label:'Sudah Diambil', tone:'gray'}};
+const PUBLIC_LABELS = ['Mengajar','Rapat Pimpinan','Meeting Biro','Rapat Koordinasi','Tugas Luar Kampus','Dinas Luar Kota','Menerima Tamu','Kegiatan Kemahasiswaan','Bimbingan Mahasiswa','Ujian / Sidang','Acara Seremonial','Tidak di Kantor'];
 const DOC_TYPES = ['Surat Keputusan (SK)','Proposal Kegiatan','Surat Rekomendasi','Surat Undangan / Balasan','Laporan Kegiatan','Berita Acara','MoU / PKS','Lainnya'];
 
 /* ---------- Ikon ---------- */
@@ -681,12 +685,18 @@ function seed(){
     A({title:'Evaluasi Program Kreativitas Mahasiswa (PKM)', category:'rapat', date:wd(4), start:'14:00', end:'15:30', location:'Ruang Rapat Rektorat Lt. 3', attendees:'Tim pembina PKM fakultas', prep:prep('Rekap proposal PKM','Hasil desk evaluasi')}),
     A({title:'Rapat Pimpinan Terbatas — Kalender Akademik', category:'rapim', date:wd(6), start:'09:00', end:'10:30', location:'Ruang Rapat Rektor', prep:prep('Usulan kalender kegiatan mahasiswa')}),
     A({title:'Malam Apresiasi Prestasi Mahasiswa', category:'undangan', date:wd(8), start:'18:30', end:'21:00', location:'Auditorium Universitas Esa Unggul', attendees:'Mahasiswa berprestasi & orang tua', prep:prep('Naskah sambutan','Daftar penerima penghargaan'), priority:'tinggi'}),
+    A({title:'Mengajar — Kepemimpinan & Organisasi (Kelas Pagi)', category:'lainnya', date:wd(2), start:'08:00', end:'09:40', location:'Gedung Kuliah Lt. 5', publicLabel:'Mengajar'}),
+    A({title:'Mengajar — Kepemimpinan & Organisasi (Kelas Siang)', category:'lainnya', date:wd(4), start:'10:00', end:'11:40', location:'Gedung Kuliah Lt. 5', publicLabel:'Mengajar'}),
+    A({title:'Meeting Biro Kemahasiswaan & Alumni', category:'rapat', date:wd(5), start:'13:30', end:'15:00', location:'Ruang Biro Kemahasiswaan', publicLabel:'Meeting Biro'}),
+    A({title:'Kunjungan Kerja ke Kampus Mitra di Bandung', category:'undangan', date:wd(7), start:'08:00', end:'16:00', location:'Bandung', publicLabel:'Dinas Luar Kota'}),
     A({title:'Rapat Koordinasi Bagian Kemahasiswaan', category:'rapat', date:wd(-1), start:'10:00', end:'11:30', location:'Ruang Rapat Rektorat Lt. 3', status:'selesai'}),
     A({title:'Bimbingan Tim Lomba Debat Nasional', category:'bimbingan', date:wd(-2), start:'13:00', end:'14:00', location:'Ruang Wakil Rektor, Lt. 2', status:'selesai', attendees:'Tim debat (4 mahasiswa)'}),
     A({title:'Penandatanganan MoU dengan Komunitas Startup Jakarta', category:'audiensi', date:wd(-3), start:'10:00', end:'11:30', location:'Ruang Sidang Rektorat', status:'selesai', attendees:'Perwakilan komunitas & Kantor Kerja Sama'}),
     A({title:'Dies Natalis — Pentas Seni UKM', category:'undangan', date:wd(-5), start:'19:00', end:'21:30', location:'Lapangan Kampus Kebon Jeruk', status:'selesai'}),
     A({title:'Rapat Pimpinan Universitas (Rapim) Bulanan', category:'rapim', date:wd(-8), start:'09:00', end:'11:00', location:'Ruang Rapat Rektor', status:'selesai'})
   ];
+  const DEF_LABEL = {rapim:'Rapat Pimpinan', rapat:'Rapat Koordinasi', bimbingan:'Bimbingan Mahasiswa', audiensi:'Menerima Tamu', undangan:'Kegiatan Kemahasiswaan'};
+  agenda.forEach(x => { if (x.publicLabel === undefined) x.publicLabel = x.title.includes('LLDIKTI') ? 'Tugas Luar Kampus' : x.title.includes('Konsultasi Beasiswa') ? '' : (DEF_LABEL[x.category] || ''); });
   // Slot ketersediaan: 10 hari kerja ke depan
   const slots = [];
   for (let k=1; k<=10; k++){
@@ -1194,6 +1204,7 @@ function agendaDetail(id){
       ${a.link?`<dt>Tautan rapat</dt><dd><a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.link)}</a></dd>`:''}
       <dt>Peserta / pihak</dt><dd>${esc(a.attendees||'-')}</dd>
       <dt>PIC</dt><dd>${esc(a.pic||'-')}</dd>
+      <dt>Terlihat oleh pemohon</dt><dd>${esc(a.publicLabel || 'Sudah ada agenda')} <span class="xs muted">(tanpa detail kegiatan)</span></dd>
       <dt>Sumber</dt><dd>${a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
     </dl></div>
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
@@ -1238,6 +1249,11 @@ function agendaForm(id, preset={}){
         <div class="field"><label>Peserta / pihak terkait</label><input class="input" name="attendees" value="${esc(a.attendees)}"></div>
         <div class="field"><label>PIC / pendamping</label><input class="input" name="pic" value="${esc(a.pic)}"></div>
       </div>
+      <div class="field"><label>Keterangan yang terlihat oleh pemohon (opsional)</label>
+        <div class="f2" style="gap:0 10px"><select class="input" name="publicLabelSel" onchange="document.getElementById('plc').style.display=this.value==='__custom'?'':'none'">
+          <option value="">Sudah ada agenda (tanpa keterangan)</option>${PUBLIC_LABELS.map(l=>`<option ${a.publicLabel===l?'selected':''}>${l}</option>`).join('')}<option value="__custom" ${a.publicLabel && !PUBLIC_LABELS.includes(a.publicLabel)?'selected':''}>Isi sendiri…</option></select>
+          <input class="input" id="plc" name="publicLabelCustom" maxlength="40" placeholder="mis. Rapat Senat" value="${esc(a.publicLabel && !PUBLIC_LABELS.includes(a.publicLabel) ? a.publicLabel : '')}" style="${a.publicLabel && !PUBLIC_LABELS.includes(a.publicLabel)?'':'display:none'}"></div>
+        <span class="hint">Mahasiswa, dosen, dan pihak luar hanya melihat jam yang terisi beserta keterangan umum ini — judul, tempat, dan peserta tidak ditampilkan.</span></div>
       <div class="field"><label>Agenda / keperluan rapat</label><textarea class="input" name="description" placeholder="Pokok bahasan, tujuan, keputusan yang diharapkan…">${esc(a.description)}</textarea></div>
       <div class="field"><label>Kebutuhan & persiapan</label><textarea class="input" name="prep" placeholder="Satu kebutuhan per baris, mis.&#10;Naskah sambutan&#10;Berkas SK untuk ditandatangani">${esc((a.prep||[]).map(p=>p.text).join('\n'))}</textarea><span class="hint">Akan menjadi daftar periksa (checklist) di detail agenda.</span></div>
       ${SERVER ? `<label class="check"><input type="checkbox" name="sync" ${!id || a.calendarEventId ? 'checked':''}>Sinkronkan ke Google Calendar Wakil Rektor</label>` : ''}
@@ -1262,7 +1278,8 @@ async function saveAgenda(id){
     const old = id ? S().agenda.find(x=>x.id===id) : null;
     const prevPrep = old ? old.prep||[] : [];
     const prep = f.prep.split('\n').map(s=>s.trim()).filter(Boolean).map(t => ({text:t, done:!!(prevPrep.find(p=>p.text===t)||{}).done}));
-    const a = Object.assign(old ? {...old} : {id:uid('agd'), status:'terjadwal', source:'internal', createdAt:nowISO()}, {title:f.title, category:f.category, priority:f.priority, mode:f.mode, date:f.date, start:f.start, end:f.end, location:f.location, link:f.link, attendees:f.attendees, pic:f.pic, description:f.description, prep});
+    const a = Object.assign(old ? {...old} : {id:uid('agd'), status:'terjadwal', source:'internal', createdAt:nowISO()}, {title:f.title, category:f.category, priority:f.priority, mode:f.mode, date:f.date, start:f.start, end:f.end, location:f.location, link:f.link, attendees:f.attendees, pic:f.pic, description:f.description, prep, publicLabel: f.publicLabelSel==='__custom' ? (f.publicLabelCustom||'').slice(0,40) : f.publicLabelSel});
+    delete a.publicLabelSel; delete a.publicLabelCustom;
     delete a.sync;
     if (SERVER && f.sync){ try { const r = await Api.calendar(a.calendarEventId ? 'update':'create', calPayload(a)); if (r && r.eventId) a.calendarEventId = r.eventId; } catch(e){ toast('Agenda tersimpan, tetapi sinkron Google Calendar gagal: '+errMsg(e),'warn'); } }
     await Api.save('agenda', a); closeModal(); render(); toast(id ? 'Agenda diperbarui.' : 'Agenda ditambahkan.');
@@ -1415,7 +1432,7 @@ async function approveReq(id){
     let ag = null;
     if (r.needMeeting){
       const t = REQ_TYPES.find(x=>x.id===r.category);
-      ag = {id:uid('agd'), title:`${r.category==='undangan'?'':(t?t.title+': ':'')}${r.title}`, category:r.category, date:f.date, start:f.start, end:f.end, mode:f.mode, location:f.location, link:f.link, attendees:`${r.applicant.name} (${r.applicant.unit})${r.participants>1?' · '+r.participants+' orang':''}`, pic:me().name, description:r.purpose, prep:f.prep.split('\n').map(s=>s.trim()).filter(Boolean).map(x=>({text:x,done:false})), priority:'normal', status:'terjadwal', source:'pengajuan', requestId:r.id, createdAt:nowISO()};
+      ag = {id:uid('agd'), title:`${r.category==='undangan'?'':(t?t.title+': ':'')}${r.title}`, category:r.category, date:f.date, start:f.start, end:f.end, mode:f.mode, location:f.location, link:f.link, attendees:`${r.applicant.name} (${r.applicant.unit})${r.participants>1?' · '+r.participants+' orang':''}`, pic:me().name, description:r.purpose, prep:f.prep.split('\n').map(s=>s.trim()).filter(Boolean).map(x=>({text:x,done:false})), priority:'normal', status:'terjadwal', source:'pengajuan', requestId:r.id, publicLabel:{bimbingan:'Bimbingan Mahasiswa', audiensi:'Menerima Tamu', undangan:'Tugas Luar Kampus', rapat:'Rapat Koordinasi'}[r.category]||'', createdAt:nowISO()};
       // kunci slot
       const sl = S().slots.find(s => s.id === r.slotId) || S().slots.find(s => s.date===f.date && s.start===f.start && s.status==='tersedia');
       if (sl){ sl.status='dipesan'; sl.requestId=r.id; await Api.save('slots', sl); }
@@ -1749,15 +1766,37 @@ async function saveProfile(){
 async function changePw(){ const f = formData('fPw'); const errs={}; if ((f.p1||'').length<6) errs.p1='Minimal 6 karakter.'; if (f.p1!==f.p2) errs.p2='Tidak sama.'; if (!markErr('fPw',errs)) return; await busy('#bPw', async()=>{ await Api.setPassword(me().id, me().email, f.p1); document.getElementById('fPw').reset(); toast('Kata sandi diperbarui.'); }); }
 
 /* ---- Pemohon: jadwal tersedia ---- */
+/* Waktu terisi yang boleh dilihat pemohon: hanya jam + keterangan umum (opsional), tanpa detail kegiatan. */
+function busyBlocks(){
+  const t = todayS();
+  const src = (SERVER && !isStaff()) ? (S().busy || []) : activeAgenda().filter(a => a.status === 'terjadwal').map(a => ({id:a.id, date:a.date, start:a.start, end:a.end, label:a.publicLabel || ''}));
+  return src.filter(b => b.date >= t).sort((a,b) => (a.date+a.start).localeCompare(b.date+b.start));
+}
+const busyLabel = b => b.label || 'Sudah ada agenda';
 function availSlots(){
   const minD = iso(addDays(parseD(todayS()), +(settings().minNoticeDays ?? 1)));
-  return S().slots.filter(s => s.status==='tersedia' && s.date >= minD).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
+  const busy = busyBlocks();
+  return S().slots.filter(s => s.status==='tersedia' && s.date >= minD && !busy.some(b => overlap(b, s))).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
+}
+/* Kartu per hari: slot kosong (hijau) + waktu terisi (abu-abu). onPick: 'wizard' | 'start' */
+function dayCards(onPick, selId, maxDays=21){
+  const slots = availSlots(), busy = busyBlocks(); const lim = iso(addDays(parseD(todayS()), 30));
+  const days = [...new Set(slots.map(x=>x.date).concat(busy.map(x=>x.date)))].filter(d => d <= lim).sort().slice(0, maxDays);
+  if (!days.length) return '';
+  return `<div class="slot-legend"><span><i style="background:#BFE5D2;border:1.5px solid var(--green)"></i>Tersedia — klik untuk memilih</span><span><i style="background:#E2E8F0;border:1.5px solid #94A3B8"></i>Sudah ada agenda</span></div>
+  <div class="slot-days">${days.map(d => {
+    const items = slots.filter(x=>x.date===d).map(x=>({...x, t:'slot'})).concat(busy.filter(x=>x.date===d).map(x=>({...x, t:'busy'}))).sort((a,b)=>a.start.localeCompare(b.start));
+    const n = items.filter(i=>i.t==='slot').length;
+    return `<div class="slot-day"><h4><span>${fmtD(d,{short:true})}</span><span class="xs muted">${n ? n+' slot kosong' : 'Penuh'}</span></h4><div class="slot-list">${items.map(i => i.t==='busy'
+      ? `<div class="slot busy" title="Waktu ini tidak tersedia">${ic('clock')}<span class="tm">${i.start}–${i.end}</span><small>${esc(busyLabel(i))}</small></div>`
+      : onPick==='wizard'
+        ? `<div class="slot ${selId===i.id?'sel':''}" role="radio" tabindex="0" aria-checked="${selId===i.id}" onclick="wizSet('slotId','${i.id}')">${ic(selId===i.id?'checkc':'clock')}<span class="tm">${i.start}–${i.end}</span><small>${esc(i.mode)}</small></div>`
+        : `<div class="slot" role="button" tabindex="0" onclick="startWizard({slotId:'${i.id}'})">${ic('clock')}<span class="tm">${i.start}–${i.end}</span><small>${esc(i.mode)}</small></div>`).join('')}</div></div>`; }).join('')}</div>`;
 }
 VIEWS.available = () => {
-  const list = availSlots(); const g = {}; list.forEach(s => (g[s.date] = g[s.date]||[]).push(s));
-  return `<div class="alert info">${ic('info')}<div>Pilih salah satu slot kosong di bawah untuk langsung mengajukan pertemuan dengan Wakil Rektor. Pengajuan paling lambat <b>${settings().minNoticeDays??1} hari</b> sebelum jadwal. Untuk undangan kegiatan di luar jam ini, gunakan <a style="cursor:pointer;font-weight:700" onclick="startWizard({category:'undangan'})">usulan waktu sendiri</a>.</div></div>
-  ${Object.keys(g).length ? `<div class="slot-days">${Object.entries(g).map(([d,arr]) => `<div class="slot-day"><h4><span>${fmtD(d,{short:true})}</span><span class="xs muted">${arr.length} slot</span></h4><div class="slot-list">${arr.map(s=>`<div class="slot" role="button" tabindex="0" onclick="startWizard({slotId:'${s.id}'})">${ic('clock')}${s.start}–${s.end}<small>${esc(s.mode)}</small></div>`).join('')}</div></div>`).join('')}</div>`
-  : `<div class="card">${emptyBox('grid','Belum ada slot yang dibuka','Admin rektorat belum membuka slot baru. Anda tetap dapat mengusulkan waktu sendiri.', `<button class="btn btn-primary" onclick="startWizard({mode:'usul'})">${ic('plus')}Usulkan Waktu</button>`)}</div>`}`;
+  const cards = dayCards('start');
+  return `<div class="alert info">${ic('info')}<div>Pilih slot <b>hijau</b> untuk langsung mengajukan pertemuan dengan Wakil Rektor. Waktu berwarna abu-abu sudah terisi agenda. Pengajuan paling lambat <b>${settings().minNoticeDays??1} hari</b> sebelum jadwal. Untuk undangan kegiatan di luar jam ini, gunakan <a style="cursor:pointer;font-weight:700" onclick="startWizard({category:'undangan'})">usulan waktu sendiri</a>.</div></div>
+  ${cards || `<div class="card">${emptyBox('grid','Belum ada slot yang dibuka','Admin rektorat belum membuka slot baru. Anda tetap dapat mengusulkan waktu sendiri.', `<button class="btn btn-primary" onclick="startWizard({mode:'usul'})">${ic('plus')}Usulkan Waktu</button>`)}</div>`}`;
 };
 
 /* ---- Pemohon: wizard pengajuan ---- */
@@ -1787,16 +1826,15 @@ VIEWS.new = () => {
       ${d.category==='undangan'?`<div class="field"><label>Peran yang diharapkan dari WR <span class="req">*</span></label><select class="input" name="expectedRole">${['','Memberikan sambutan','Membuka acara secara resmi','Keynote speaker / narasumber','Menghadiri sebagai tamu kehormatan','Juri / penilai','Lainnya'].map(x=>`<option value="${x}" ${d.expectedRole===x?'selected':''}>${x||'— pilih —'}</option>`).join('')}</select></div>`:'<div></div>'}</div>
       </form>`;
   } else if (w.step === 1){
-    const list = availSlots(); const g = {}; list.forEach(s => (g[s.date] = g[s.date]||[]).push(s));
     const canNone = d.category === 'ttd';
     body = `<div class="field"><span class="lbl">Bagaimana menentukan waktu?</span><div class="radio-cards">
       <div class="rc ${d.timeMode==='slot'?'on':''}" onclick="wizSet('timeMode','slot')"><div class="rci tone-green">${ic('grid')}</div><div><b>Pilih slot kosong</b><small>Waktu yang sudah dibuka untuk Wakil Rektor.</small></div></div>
       <div class="rc ${d.timeMode==='usul'?'on':''}" onclick="wizSet('timeMode','usul')"><div class="rci tone-purple">${ic('cal')}</div><div><b>Usulkan waktu sendiri</b><small>Untuk undangan / acara dengan jadwal tetap.</small></div></div>
       ${canNone?`<div class="rc ${d.timeMode==='none'?'on':''}" onclick="wizSet('timeMode','none')"><div class="rci tone-amber">${ic('file')}</div><div><b>Tanpa pertemuan</b><small>Cukup titip berkas untuk ditandatangani.</small></div></div>`:''}
     </div></div>
-    ${d.timeMode==='slot' ? (Object.keys(g).length ? `<div class="slot-days">${Object.entries(g).map(([dt,arr]) => `<div class="slot-day"><h4><span>${fmtD(dt,{short:true})}</span></h4><div class="slot-list">${arr.map(s=>`<div class="slot ${d.slotId===s.id?'sel':''}" role="radio" tabindex="0" aria-checked="${d.slotId===s.id}" onclick="wizSet('slotId','${s.id}')">${ic(d.slotId===s.id?'checkc':'clock')}${s.start}–${s.end}<small>${esc(s.mode)}</small></div>`).join('')}</div></div>`).join('')}</div><div id="slotErr"></div>`
+    ${d.timeMode==='slot' ? (availSlots().length ? dayCards('wizard', d.slotId) + `<div id="slotErr"></div>`
         : emptyBox('grid','Belum ada slot kosong','Silakan pilih "Usulkan waktu sendiri".'))
-      : d.timeMode==='usul' ? `<form id="fW1" onsubmit="event.preventDefault()"><div class="f3"><div class="field"><label>Tanggal <span class="req">*</span></label><input class="input" type="date" name="date" min="${iso(addDays(parseD(todayS()), +(settings().minNoticeDays??1)))}" value="${d.date}"></div><div class="field"><label>Mulai <span class="req">*</span></label><input class="input" type="time" name="start" value="${d.start||'09:00'}"></div><div class="field"><label>Selesai <span class="req">*</span></label><input class="input" type="time" name="end" value="${d.end||'10:00'}"></div></div>
+      : d.timeMode==='usul' ? `<form id="fW1" onsubmit="event.preventDefault()"><div class="f3"><div class="field"><label>Tanggal <span class="req">*</span></label><input class="input" type="date" name="date" min="${iso(addDays(parseD(todayS()), +(settings().minNoticeDays??1)))}" value="${d.date}" oninput="busyWarn()"></div><div class="field"><label>Mulai <span class="req">*</span></label><input class="input" type="time" name="start" value="${d.start||'09:00'}" oninput="busyWarn()"></div><div class="field"><label>Selesai <span class="req">*</span></label><input class="input" type="time" name="end" value="${d.end||'10:00'}" oninput="busyWarn()"></div></div><div id="busyWarn"></div>
         <div class="f2"><div class="field"><label>Mode</label><select class="input" name="mode">${['Luring','Daring','Hybrid'].map(m=>`<option ${d.mode===m?'selected':''}>${m}</option>`).join('')}</select></div><div class="field"><label>Lokasi kegiatan ${d.category==='undangan'?'<span class="req">*</span>':''}</label><input class="input" name="location" value="${esc(d.location)}" placeholder="${d.category==='undangan'?'Gedung, alamat lengkap':'Kosongkan jika di ruang Wakil Rektor'}"></div></div>
         <div class="alert info">${ic('info')}<div>Waktu usulan akan dicek admin terhadap agenda Wakil Rektor. Admin dapat menyesuaikan waktu saat menyetujui.</div></div></form>`
       : `<div class="alert info">${ic('info')}<div>Berkas Anda akan diproses tanpa pertemuan. Anda akan menerima email saat berkas sudah ditandatangani dan dapat diambil.</div></div>`}`;
@@ -1814,10 +1852,18 @@ VIEWS.new = () => {
       <div class="sec"><h4>Uraian keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(d.purpose).replace(/\n/g,'<br>')}</div></div>
       <label class="check" id="agreeBox"><input type="checkbox" id="agree" ${d.agree?'checked':''} onchange="st.wiz.data.agree=this.checked"><span>Saya menyatakan data yang diisi benar, dan bersedia menerima konfirmasi jadwal melalui email <b>${esc(u.email)}</b> serta undangan Google Calendar.</span></label><div id="agreeErr"></div>`;
   }
+  if (w.step === 1 && d.timeMode === 'usul') setTimeout(busyWarn, 0);
   return `<div class="card" style="max-width:980px"><div class="card-b" style="padding:22px 24px">${w.editId?`<div class="alert warn">${ic('undo')}<div>Anda memperbaiki pengajuan <b>${esc(S().requests.find(r=>r.id===w.editId).code)}</b>. Catatan admin: ${esc(S().requests.find(r=>r.id===w.editId).adminNote||'-')}</div></div>`:''}${head}${body}</div>
     <div class="modal-f" style="justify-content:space-between"><button class="btn btn-ghost" onclick="${w.step===0?"st.wiz=null;go('home')":'wizBack()'}">${w.step===0?'Batal':'← Kembali'}</button>
       <button class="btn ${w.step===3?'btn-accent':'btn-primary'}" id="bWiz" onclick="wizNext()">${w.step===3?ic('send')+(w.editId?'Kirim Ulang Pengajuan':'Kirim Pengajuan'):'Lanjut →'}</button></div></div>`;
 };
+function busyWarn(){
+  const f = document.getElementById('fW1'); const el = $('#busyWarn'); if (!f || !el) return false;
+  const x = {date:f.date.value, start:f.start.value, end:f.end.value};
+  const hit = x.date && x.start && x.end ? busyBlocks().filter(b => overlap(b, x)) : [];
+  el.innerHTML = hit.length ? `<div class="alert warn">${ic('alert')}<div><b>Wakil Rektor sudah ada agenda pada waktu ini</b> (${hit.map(b => b.start+'–'+b.end+' · '+esc(busyLabel(b))).join('; ')}). Sebaiknya pilih waktu lain. Jika tetap diajukan, admin akan meninjau dan menyesuaikan.</div></div>` : (x.date ? `<div class="alert ok">${ic('checkc')}<div>Belum ada agenda Wakil Rektor pada waktu ini.</div></div>` : '');
+  return hit.length > 0;
+}
 function wizCapture(){
   const w = st.wiz; const f0 = document.getElementById('fW0'), f1 = document.getElementById('fW1');
   if (f0) Object.assign(w.data, formData('fW0'));
@@ -1839,7 +1885,9 @@ async function wizNext(){
       if (!d.date) errs.date='Pilih tanggal.'; else if (d.date < minD) errs.date=`Paling cepat ${fmtD(minD,{short:true})}.`;
       if (!d.start) errs.start='Wajib.'; if (!d.end || toMin(d.end)<=toMin(d.start)) errs.end='Harus setelah jam mulai.';
       if (d.category==='undangan' && !d.location) errs.location='Lokasi kegiatan wajib diisi.';
-      if (!markErr('fW1', errs)) return; d.slotId=''; d.needMeeting = true; }
+      if (!markErr('fW1', errs)) return;
+      if (busyWarn() && d.busyAck !== d.date+d.start+d.end){ d.busyAck = d.date+d.start+d.end; toast('Waktu ini sudah ada agenda. Klik Lanjut sekali lagi jika tetap ingin mengusulkannya.', 'warn'); return; }
+      d.slotId=''; d.needMeeting = true; }
     else { d.slotId=''; d.date=''; d.start=''; d.end=''; d.needMeeting=false; }
   }
   if (w.step === 2){
