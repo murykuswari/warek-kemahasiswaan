@@ -44,6 +44,9 @@ const KONFIG = {
   REPLY_TO: '',
   // Lama sesi login (jam, maks 6)
   SESI_JAM: 6,
+  // Alamat publik sistem (GitHub Pages + domain sendiri). Dipakai untuk tautan QR verifikasi TTE.
+  // Kosongkan untuk memakai URL Web App Apps Script.
+  URL_PUBLIK: 'https://warekesaunggul.com',
   // Folder Google Drive tempat SEMUA dokumentasi kegiatan (foto & berkas) disimpan.
   // Akun pemasang skrip harus punya akses EDIT ke folder ini.
   // https://drive.google.com/drive/folders/1fOWHWch64D6072EJQ81lTRrSNcOu1cwC
@@ -265,7 +268,7 @@ function apiGetData(token) {
     data.settings = {};
     PUBLIC_SETTINGS.forEach(function (k) { data.settings[k] = settings[k]; });
   }
-  try { data.settings.appUrl = ScriptApp.getService().getUrl(); } catch (e) { /* belum di-deploy */ }
+  try { data.settings.appUrl = /^https:\/\/[\w.-]+(\/.*)?$/.test(KONFIG.URL_PUBLIK || '') ? KONFIG.URL_PUBLIK.replace(/\/$/, '') + '/' : ScriptApp.getService().getUrl(); } catch (e) { /* belum di-deploy */ }
   if (isStaff_(u)) {
     data.settings.aiReady = !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
     data.settings.dcmFolderUrl = 'https://drive.google.com/drive/folders/' + KONFIG.FOLDER_DOKUMENTASI;

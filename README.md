@@ -8,6 +8,7 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 - Tanda tangan elektronik (TTE): QR berlogo Esa Unggul + halaman verifikasi publik sebagai pengganti tanda tangan basah, atas nama Dr. Mury Kuswari, S.Pd., M.Si. Admin dapat membubuhkan TTE atas mandat WR (sertifikat massal). Contoh: `contoh-TTE-UEU-TTE-2026-DEMO0001.png`.
 - Notulen rapat (poin penting, keputusan, tindak lanjut ber-PIC & tenggat, unggah catatan) dan **rapat lanjutan** dengan topik terkunci. Menu *Rapat & Notulen* menampilkan setiap topik rapat secara utuh dari pertemuan pertama sampai terakhir.
 - Dokumentasi kegiatan tersimpan otomatis ke folder Google Drive dokumentasi (subfolder per kegiatan). Ada opsi **Publikasi website (branding)**: AI pakar branding (Claude) mengolah data kegiatan menjadi berita siap terbit, dengan banyak foto yang bisa dipilih dari foto yang sudah diunggah, editor, status persetujuan, salin HTML, dan simpan ke Drive.
+- `docs/`: situs untuk domain **https://warekesaunggul.com** (GitHub Pages). Menampilkan sistem asli setelah URL Apps Script diisi di `docs/index.html`, atau Mode Demo di `/demo/`.
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.

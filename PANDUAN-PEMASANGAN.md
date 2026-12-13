@@ -10,6 +10,7 @@ Dashboard untuk mengelola jadwal Wakil Rektor (WR) Bidang Kemahasiswaan: agenda,
 | `apps-script/Code.gs` | Backend Google Apps Script: database Google Sheets, Gmail, Google Calendar, Drive. |
 | `apps-script/PemindaiEmail.gs` | Pemindai Gmail WR: email undangan → menu *Undangan Email* di dashboard. Dipasang di akun mury@esaunggul.ac.id. |
 | `contoh-TTE-UEU-TTE-2026-DEMO0001.png` | Contoh cap tanda tangan elektronik (QR berlogo Esa Unggul) siap tempel. |
+| `docs/` | Situs GitHub Pages untuk domain **warekesaunggul.com** (gerbang + Mode Demo). |
 | `apps-script/appsscript.json` | Pengaturan proyek Apps Script (zona waktu Asia/Jakarta, izin akses). |
 
 ## Dua mode penggunaan
@@ -109,6 +110,55 @@ Catatan:
 - Saat memvalidasi, admin dapat mencentang **"Kirim email konfirmasi kehadiran ke pengundang"**. Opsi ini tidak tercentang secara bawaan.
 
 ---
+
+## Domain warekesaunggul.com (GitHub Pages)
+
+Folder `docs/` di repositori GitHub adalah situs untuk **https://warekesaunggul.com**:
+
+| File | Fungsi |
+|---|---|
+| `docs/index.html` | Halaman gerbang. Bila `APPS_SCRIPT_URL` sudah diisi, menampilkan sistem asli (Web App Apps Script) secara penuh di domain ini. Bila masih kosong, mengarahkan ke Mode Demo. |
+| `docs/demo/` | Aplikasi Mode Demo (data tersimpan di browser masing-masing). |
+| `docs/CNAME` | Nama domain `warekesaunggul.com` untuk GitHub Pages. |
+
+### 1. Aktifkan GitHub Pages
+1. Buka **github.com/murykuswari/warek-kemahasiswaan → Settings → Pages**.
+2. *Build and deployment* → **Source: Deploy from a branch** → Branch **main**, folder **/docs** → **Save**.
+3. *Custom domain*: isi `warekesaunggul.com` → **Save**. Setelah sertifikat terbit (beberapa menit sampai 24 jam), centang **Enforce HTTPS**.
+
+> Repositori ini **private**. GitHub Pages untuk repositori private memerlukan paket **GitHub Pro / Team**. Jika memakai akun gratis, pilihannya: (a) upgrade ke GitHub Pro, atau (b) buat repositori **public** terpisah (mis. `warekesaunggul.com`) yang hanya berisi isi folder `docs/`. Jangan membuat repositori ini public, karena `Code.gs` memuat kata sandi awal.
+
+### 2. Atur DNS di penyedia domain
+Di panel DNS tempat domain warekesaunggul.com dibeli, tambahkan:
+
+| Tipe | Nama/Host | Nilai |
+|---|---|---|
+| A | `@` | `185.199.108.153` |
+| A | `@` | `185.199.109.153` |
+| A | `@` | `185.199.110.153` |
+| A | `@` | `185.199.111.153` |
+| AAAA | `@` | `2606:50c0:8000::153` |
+| AAAA | `@` | `2606:50c0:8001::153` |
+| AAAA | `@` | `2606:50c0:8002::153` |
+| AAAA | `@` | `2606:50c0:8003::153` |
+| CNAME | `www` | `murykuswari.github.io` |
+
+Hapus catatan A/CNAME lama untuk `@` dan `www` (mis. halaman parkir bawaan registrar). Perubahan DNS biasanya aktif dalam 10 menit sampai 24 jam.
+
+Disarankan juga memverifikasi domain di **GitHub → Settings (akun) → Pages → Add a domain** (menambah satu catatan TXT), agar domain tidak dapat dipakai akun GitHub lain.
+
+### 3. Sambungkan ke sistem asli (Apps Script)
+1. Setelah Web App di-deploy (lihat *Memasang Mode Server*), salin **Web app URL** (`https://script.google.com/macros/s/…/exec`).
+2. Buka `docs/index.html` di GitHub (ikon ✏️), isi baris:
+   ```js
+   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/…/exec';
+   ```
+   lalu **Commit changes**. Dalam 1–2 menit, warekesaunggul.com menampilkan sistem asli.
+3. Di `Code.gs`, `KONFIG.URL_PUBLIK` sudah berisi `https://warekesaunggul.com`, sehingga QR tanda tangan elektronik mengarah ke `https://warekesaunggul.com/?tte=KODE`. Halaman gerbang meneruskan kode tersebut ke halaman verifikasi.
+
+Catatan:
+- Web App sebaiknya di-deploy dengan akses **Anyone**. Jika hanya *Anyone within Universitas Esa Unggul*, sebagian browser memblokir login Google di dalam bingkai. Pengguna dapat memakai tautan **Buka di tab baru** yang muncul di halaman gerbang.
+- Setelah memperbarui `index.html` aplikasi, salin juga ke `docs/demo/index.html` agar demo ikut terbarui.
 
 ## Alur kerja
 
