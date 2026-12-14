@@ -33,8 +33,9 @@ const KONFIG = {
   // Kotak email yang dipindai untuk undangan (file PemindaiEmail.gs).
   // Akun ini otomatis diberi akses edit ke database saat setup().
   EMAIL_UNDANGAN: 'mury@esaunggul.ac.id',
-  // Kata sandi awal kedua akun di atas — WAJIB diganti setelah login pertama
-  SANDI_AWAL: 'GantiSegera#2026',
+  // Kata sandi awal akun admin & WR TIDAK ditulis di sini (repositori bisa publik).
+  // Isi di Project Settings ▸ Script Properties: SANDI_AWAL = <minimal 10 karakter>.
+  // WAJIB diganti di Profil Saya setelah login pertama.
   // Kalender tujuan. Kosongkan = kalender utama akun pemasang.
   // Bisa diisi ID kalender bersama, mis. 'xxxx@group.calendar.google.com'
   CALENDAR_ID: '',
@@ -74,8 +75,14 @@ function doGet() {
 }
 
 /* ------------------------------------------------------------------ Setup */
+function sandiAwal_() {
+  const pw = String(PropertiesService.getScriptProperties().getProperty('SANDI_AWAL') || '');
+  if (pw.length < 10) throw new Error('Isi dulu Script Property SANDI_AWAL (minimal 10 karakter) di Project Settings ▸ Script Properties, lalu jalankan setup() lagi.');
+  return pw;
+}
 function setup() {
   const props = PropertiesService.getScriptProperties();
+  sandiAwal_();
   let ss;
   const dbId = props.getProperty('DB_ID');
   if (dbId) ss = SpreadsheetApp.openById(dbId);
@@ -136,13 +143,13 @@ function setup() {
   Logger.log('Folder    : ' + DriveApp.getFolderById(props.getProperty('FOLDER_ID')).getUrl());
   try { Logger.log('Dokumentasi: ' + dcmRoot_().getUrl()); } catch (e) { Logger.log('PERINGATAN: ' + e.message); }
   if (!props.getProperty('ANTHROPIC_API_KEY')) Logger.log('Info: pembuat berita AI belum aktif — tambahkan Script Property ANTHROPIC_API_KEY.');
-  if (created.length) Logger.log('Akun dibuat (sandi awal: ' + KONFIG.SANDI_AWAL + ')\n' + created.join('\n'));
+  if (created.length) Logger.log('Akun dibuat (sandi awal = Script Property SANDI_AWAL)\n' + created.join('\n'));
   Logger.log('Setup selesai. Lanjutkan: Deploy ▸ New deployment ▸ Web app.');
 }
 function newUser_(u) {
   return Object.assign({
     id: 'usr_' + Utilities.getUuid().slice(0, 12), phone: '', identityNo: '', active: true,
-    createdAt: new Date().toISOString(), passHash: hashPass_(u.email, KONFIG.SANDI_AWAL)
+    createdAt: new Date().toISOString(), passHash: hashPass_(u.email, sandiAwal_())
   }, u);
 }
 // Harus identik dengan passHash() di index.html

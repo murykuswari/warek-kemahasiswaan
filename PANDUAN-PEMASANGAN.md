@@ -51,18 +51,18 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
    - `WAREK_EMAIL`: email Google Calendar Wakil Rektor.
    - `WAREK_NAMA` / `WAREK_SAPAAN`: nama dan sapaan WR di beranda (bawaan: *Dr. Mury Kuswari* / *Pak Dr. Mury Kuswari*).
    - `WAREK_NAMA_TTD`: nama dan gelar pada tanda tangan elektronik (bawaan: *Dr. Mury Kuswari, S.Pd., M.Si*). Setelah terpasang, nama ini dapat diubah WR di *Profil Saya*.
-   - `SANDI_AWAL`: kata sandi awal akun admin & WR (wajib diganti setelah masuk pertama kali).
    - `CALENDAR_ID` (opsional): ID kalender bersama bila tidak ingin memakai kalender utama.
    - `EMAIL_UNDANGAN`: kotak email yang dipindai untuk undangan (bawaan: `mury@esaunggul.ac.id`). Akun ini otomatis diberi akses edit ke database saat `setup`.
    - `FOLDER_DOKUMENTASI`: ID folder Google Drive tempat semua dokumentasi kegiatan disimpan. Bawaannya folder `1fOWHWch64D6072EJQ81lTRrSNcOu1cwC` (https://drive.google.com/drive/folders/1fOWHWch64D6072EJQ81lTRrSNcOu1cwC). **Bagikan folder ini ke akun pemasang skrip sebagai Editor** sebelum menjalankan `setup`.
    - `AI_MODEL` / `AI_EFFORT`: model penulis berita (bawaan `claude-opus-5-5`, tingkat `low` agar selesai dalam batas waktu Apps Script).
+5b. ⚙️ **Project Settings → Script Properties → Add script property**: `SANDI_AWAL` = kata sandi awal akun admin & WR (minimal 10 karakter, buat sendiri). Kata sandi ini sengaja tidak ditulis di kode karena repositori dapat dibuat publik.
 6. Pilih fungsi **`setup`** di toolbar, lalu klik **Run**. Izinkan akses (Sheets, Drive, Gmail, Calendar). Lihat *Execution log*: tautan database dan akun yang dibuat akan tampil di sana.
 7. **Deploy → New deployment → Select type: Web app**
    - *Execute as*: **Me**
    - *Who has access*: **Anyone** (agar mahasiswa & pihak luar bisa membuka). Jika kebijakan Workspace kampus tidak mengizinkan pilihan ini, pilih *Anyone within Universitas Esa Unggul*. Dengan pilihan itu, pihak luar tidak bisa mengakses.
    - Klik **Deploy**, lalu salin **Web app URL**. Tautan inilah yang dibagikan ke pengguna (bisa dipendekkan, mis. `s.id/agenda-warek`).
 8. (Opsional) Jalankan fungsi **`pasangPengingat`** sekali. Sistem akan mengirim email **ringkasan agenda harian ke WR** setiap pukul 06.00 WIB dan **pengingat H-1 ke pemohon**.
-9. Masuk sebagai admin (email akun pemasang + `SANDI_AWAL`), lalu segera **ganti kata sandi** di *Profil Saya*. Lakukan hal yang sama untuk akun WR.
+9. Masuk sebagai admin (email akun pemasang + kata sandi dari Script Property `SANDI_AWAL`), lalu segera **ganti kata sandi** di *Profil Saya*. Lakukan hal yang sama untuk akun WR.
 10. Di *Profil Saya*, admin mengisi **nama lengkap** dan **nama sapaan** (mis. *Bu Sari*). Setiap kali masuk, sistem menyapa sesuai nama tersebut.
 
 11. (Opsional, disarankan) Pasang **pemindai email undangan**. Lihat bagian berikutnya.
