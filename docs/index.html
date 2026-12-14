@@ -34,6 +34,7 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyfZal4QobEgpK-
   const q = new URLSearchParams(location.search), pass = new URLSearchParams();
   const tte = (q.get('tte') || '').toUpperCase();
   if (/^UEU-TTE-[A-Z0-9-]{4,30}$/.test(tte)) pass.set('tte', tte);   // tautan verifikasi TTE dari QR
+  else if (q.has('ajukan')) pass.set('ajukan', '1');                  // tautan / QR pendaftaran & pengajuan jadwal
   const url = APPS_SCRIPT_URL + (pass.toString() ? '?' + pass : '');
   const f = document.getElementById('app'), nt = document.getElementById('newtab');
   nt.href = url;
