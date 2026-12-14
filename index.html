@@ -707,6 +707,21 @@ const Api = {
     if (col === 'users' && DB.me && item.id === DB.me.id) DB.me = Object.assign(DB.me, item);
     return item;
   },
+  async abaikanBanyak(ids, note){
+    const now = nowISO(), by = me().name, set = new Set(ids);
+    const tandai = () => S().inbox.forEach(m => { if (set.has(m.id) && m.status === 'baru') Object.assign(m, {status:'diabaikan', note, decidedBy:by, decidedAt:now, updatedAt:now}); });
+    if (!SERVER) { tandai(); persistLocal(); return ids.length; }
+    try { const n = await gs('apiAbaikanBanyak', DB.token, ids, note); tandai(); return n; }
+    catch(e){
+      if (!/not found|apiAbaikanBanyak/i.test(errMsg(e))) throw e;
+      /* server versi lama: simpan satu per satu */
+      let n = 0;
+      for (const id of ids) { const m = S().inbox.find(x => x.id === id); if (!m || m.status !== 'baru') continue;
+        await gs('apiSave', DB.token, 'inbox', {...m, status:'diabaikan', note, decidedBy:by, decidedAt:now, updatedAt:now}); Object.assign(m, {status:'diabaikan', note, decidedBy:by, decidedAt:now}); n++;
+        const b = $('#bIgnAll'); if (b) b.textContent = `Memproses ${n}/${ids.length}…`; }
+      return n;
+    }
+  },
   async remove(col, id){
     S()[col] = S()[col].filter(x => x.id !== id);
     if (SERVER) await gs('apiDelete', DB.token, col, id); else persistLocal();
@@ -2027,7 +2042,7 @@ VIEWS.inbox = () => {
     : `<div class="alert info">${ic('mail')}<div><b>Mode Demo.</b> Setelah dipasang di Google (lihat PANDUAN, bagian <i>Undangan dari Email</i>), email undangan dan permintaan tanda tangan yang masuk ke <b>${INB_EMAIL}</b> akan muncul di sini otomatis setiap 5 menit. Coba tombol <b>Simulasikan email masuk</b> untuk melihat alurnya.</div></div>`;
   return `${info}
   <div class="tabs">${tabs.map(([k,l]) => `<button class="${cur===k?'on':''}" onclick="st.inbTab='${k}';render()">${l} <span class="n">${k==='semua'?S().inbox.length:S().inbox.filter(m=>m.status===k).length}</span></button>`).join('')}</div>
-  <div class="toolbar"><div class="grow"></div>${SERVER ? (isUtama() ? `<button class="btn btn-ghost" id="bSinkron" onclick="sinkronSekarang()">${ic('mail')}Periksa email &amp; kalender sekarang</button>` : '') : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
+  <div class="toolbar">${cur==='baru' && S().inbox.some(m=>m.status==='baru') ? `<button class="btn btn-ghost" onclick="abaikanBanyakForm(true)">${ic('clock')}Abaikan yang sudah lewat (${S().inbox.filter(m=>m.status==='baru' && inbLewat(m)).length})</button><button class="btn btn-ghost" onclick="abaikanBanyakForm(false)">${ic('x')}Abaikan semua</button>` : ''}<div class="grow"></div>${SERVER ? (isUtama() ? `<button class="btn btn-ghost" id="bSinkron" onclick="sinkronSekarang()">${ic('mail')}Periksa email &amp; kalender sekarang</button>` : '') : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
   <div class="card">${list.length ? list.map(m => inbCard(m)).join('') : emptyBox('mail', cur==='baru' ? 'Tidak ada undangan yang perlu divalidasi' : 'Belum ada data', cur==='baru' ? 'Undangan baru dari email akan muncul di sini.' : 'Belum ada undangan pada kategori ini.')}</div>`;
 };
 async function sinkronSekarang(){
@@ -2093,6 +2108,22 @@ function inboxAccept(id){
     location:x.location || '', link:x.link || '', mode: x.link ? (x.location && !/daring/i.test(x.location) ? 'Hybrid' : 'Daring') : 'Luring',
     attendees:m.fromName || m.from, publicLabel: ({rapim:'Rapat Pimpinan', rapat:'Rapat Koordinasi', audiensi:'Menerima Tamu'})[x.category] || '',
     description:`Undangan dari ${m.fromName||''} <${m.from}>\nSubjek: ${m.subject}\n\n${(m.body||'').slice(0,800)}`});
+}
+/* Abaikan banyak sekaligus (email lama / yang tanggalnya sudah lewat) */
+const inbLewat = m => { const d = (m.detected||{}).date; return d ? d < todayS() : String(m.receivedAt||'').slice(0,10) < todayS(); };
+function abaikanBanyakForm(lewat){
+  const list = S().inbox.filter(m => m.status === 'baru' && (!lewat || inbLewat(m)));
+  if (!list.length) { toast(lewat ? 'Tidak ada undangan yang tanggalnya sudah lewat.' : 'Tidak ada undangan yang perlu divalidasi.', 'warn'); return; }
+  st.ignIds = list.map(m => m.id);
+  modal({title: lewat ? `Abaikan ${list.length} undangan yang sudah lewat?` : `Abaikan semua ${list.length} undangan?`,
+    sub: lewat ? 'Undangan dengan tanggal kegiatan sebelum hari ini (atau email lama tanpa tanggal).' : 'Semua email di tab Perlu Validasi.',
+    body:`<form id="fIgnAll" onsubmit="event.preventDefault();doAbaikanBanyak()"><div class="field"><label>Catatan (opsional)</label><input class="input" name="note" value="${lewat ? 'Sudah lewat' : 'Diabaikan sekaligus'}"></div>
+      <div class="alert info">${ic('info')}<div>Email tidak dihapus. Semua tetap tersimpan di tab <b>Diabaikan</b> dan bisa <b>dikembalikan</b> satu per satu.</div></div></form>`,
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bIgnAll" onclick="doAbaikanBanyak()">${ic('x')}Abaikan ${list.length} undangan</button>`});
+}
+async function doAbaikanBanyak(){
+  const f = formData('fIgnAll'); const ids = st.ignIds || [];
+  await busy('#bIgnAll', async () => { const n = await Api.abaikanBanyak(ids, f.note || ''); st.ignIds = null; closeModal(); render(); toast(`${n} undangan diabaikan. Lihat tab Diabaikan untuk mengembalikan.`); });
 }
 function inboxIgnore(id){
   const m = S().inbox.find(x => x.id === id); if (!m) return;

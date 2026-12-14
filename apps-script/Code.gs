@@ -914,6 +914,28 @@ function kategoriKalender_(teks) {
   return 'lainnya';
 }
 
+/** Abaikan banyak undangan sekaligus (satu kali tulis ke sheet). */
+function apiAbaikanBanyak(token, ids, note) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const set = {}; (ids || []).forEach(function (id) { set[String(id)] = true; });
+  const lock = LockService.getScriptLock(); lock.waitLock(30000);
+  try {
+    const sh = sheet_('inbox'), last = sh.getLastRow(); if (last < 2) return 0;
+    const rg = sh.getRange(2, 1, last - 1, 3), rows = rg.getValues(), now = new Date(), iso = now.toISOString();
+    let n = 0;
+    rows.forEach(function (r) {
+      if (!set[r[0]]) return;
+      let m; try { m = JSON.parse(r[1]); } catch (e) { return; }
+      if (!m || m.status !== 'baru') return;
+      Object.assign(m, { status: 'diabaikan', note: String(note || '').slice(0, 300), decidedBy: u.name, decidedAt: iso, updatedAt: iso });
+      r[1] = JSON.stringify(m); r[2] = now; n++;
+    });
+    if (n) rg.setValues(rows);
+    return n;
+  } finally { lock.releaseLock(); }
+}
+
 /** Tombol "Periksa email & kalender sekarang" di dashboard. */
 function apiSinkronSekarang(token) {
   const u = me_(token);
