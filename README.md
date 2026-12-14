@@ -9,7 +9,8 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 - Notulen rapat (poin penting, keputusan, tindak lanjut ber-PIC & tenggat, unggah catatan) dan **rapat lanjutan** dengan topik terkunci. Menu *Rapat & Notulen* menampilkan setiap topik rapat secara utuh dari pertemuan pertama sampai terakhir.
 - **Tugas & Tindak Lanjut** dari agenda, hasil diskusi, dan notulen, dengan tenggat, PIC, prioritas, dan pengingat (H-0 s.d. H-7). Muncul di Beranda, lonceng notifikasi, dan email ringkasan pagi WR.
 - Dokumentasi kegiatan tersimpan otomatis ke folder Google Drive dokumentasi (subfolder per kegiatan). Ada opsi **Publikasi website (branding)**: AI pakar branding (Claude) mengolah data kegiatan menjadi berita siap terbit, dengan banyak foto yang bisa dipilih dari foto yang sudah diunggah, editor, status persetujuan, salin HTML, dan simpan ke Drive.
-- `docs/`: situs untuk domain **https://warekesaunggul.com** (GitHub Pages). Menampilkan sistem asli setelah URL Apps Script diisi di `docs/index.html`, atau Mode Demo di `/demo/`.
+- `docs/`: situs untuk domain **https://warekesaunggul.com** (GitHub Pages), diterbitkan otomatis oleh GitHub Actions setiap ada perubahan di `main`. URL Apps Script cukup diisi di variabel repo `APPS_SCRIPT_URL`; selama kosong tampil Mode Demo di `/demo/`.
+- `.github/workflows/`: deploy otomatis situs (GitHub Pages) dan backend Apps Script (clasp). Lihat `PANDUAN-PEMASANGAN.md`.
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.

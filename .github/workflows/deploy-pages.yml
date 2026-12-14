@@ -1,0 +1,71 @@
+# Deploy otomatis situs warekesaunggul.com ke GitHub Pages.
+# Berjalan setiap ada perubahan di main (aplikasi index.html atau folder docs/).
+# Syarat sekali saja: Settings ▸ Pages ▸ Source = "GitHub Actions".
+name: Deploy situs (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'docs/**'
+      - '.github/workflows/deploy-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Susun isi situs
+        env:
+          # Opsional: Settings ▸ Secrets and variables ▸ Actions ▸ Variables ▸ APPS_SCRIPT_URL
+          APPS_SCRIPT_URL: ${{ vars.APPS_SCRIPT_URL }}
+        run: |
+          set -euo pipefail
+          rm -rf _site && mkdir -p _site
+          cp -a docs/. _site/
+          # Demo selalu memakai versi aplikasi terbaru di root repo
+          mkdir -p _site/demo
+          cp index.html _site/demo/index.html
+          # Pastikan domain kustom ikut terbit
+          test -s _site/CNAME || echo 'warekesaunggul.com' > _site/CNAME
+          # Isi URL Web App Apps Script bila variabel repo diisi
+          if [ -n "${APPS_SCRIPT_URL:-}" ]; then
+            if [[ "$APPS_SCRIPT_URL" =~ ^https://script\.google\.com/(a/[A-Za-z0-9.-]+/)?macros/s/[A-Za-z0-9_-]+/exec$ ]]; then
+              sed -i -E "s#^const APPS_SCRIPT_URL = '.*';#const APPS_SCRIPT_URL = '${APPS_SCRIPT_URL}';#" _site/index.html
+              grep -q "^const APPS_SCRIPT_URL = '${APPS_SCRIPT_URL}';" _site/index.html
+              echo "Situs diarahkan ke sistem asli (Apps Script)."
+            else
+              echo "::error::Variabel APPS_SCRIPT_URL tidak valid. Harus berbentuk https://script.google.com/macros/s/…/exec"
+              exit 1
+            fi
+          else
+            echo "APPS_SCRIPT_URL kosong: domain menampilkan Mode Demo."
+          fi
+          ls -la _site _site/demo
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

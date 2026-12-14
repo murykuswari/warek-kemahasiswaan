@@ -121,12 +121,14 @@ Folder `docs/` di repositori GitHub adalah situs untuk **https://warekesaunggul.
 | `docs/demo/` | Aplikasi Mode Demo (data tersimpan di browser masing-masing). |
 | `docs/CNAME` | Nama domain `warekesaunggul.com` untuk GitHub Pages. |
 
-### 1. Aktifkan GitHub Pages
+### 1. Aktifkan GitHub Pages (deploy otomatis)
 1. Buka **github.com/murykuswari/warek-kemahasiswaan → Settings → Pages**.
-2. *Build and deployment* → **Source: Deploy from a branch** → Branch **main**, folder **/docs** → **Save**.
-3. *Custom domain*: isi `warekesaunggul.com` → **Save**. Setelah sertifikat terbit (beberapa menit sampai 24 jam), centang **Enforce HTTPS**.
+2. *Build and deployment* → **Source: GitHub Actions**. (Bukan lagi *Deploy from a branch*.)
+3. *Custom domain*: isi `warekesaunggul.com` → **Save**. Setelah DNS aktif dan sertifikat terbit (beberapa menit sampai 24 jam), centang **Enforce HTTPS**.
 
-> Repositori ini **private**. GitHub Pages untuk repositori private memerlukan paket **GitHub Pro / Team**. Jika memakai akun gratis, pilihannya: (a) upgrade ke GitHub Pro, atau (b) buat repositori **public** terpisah (mis. `warekesaunggul.com`) yang hanya berisi isi folder `docs/`. Jangan membuat repositori ini public, karena `Code.gs` memuat kata sandi awal.
+Sejak itu, setiap perubahan di branch `main` pada `index.html` atau folder `docs/` otomatis diterbitkan oleh workflow **Deploy situs (GitHub Pages)** (`.github/workflows/deploy-pages.yml`). Workflow ini juga otomatis menyalin `index.html` terbaru ke `/demo/`, jadi tidak perlu disalin manual. Status deploy terlihat di tab **Actions**; untuk menjalankan ulang secara manual pilih workflow tersebut → **Run workflow**.
+
+> Repositori ini **public**. Jangan pernah menulis kata sandi, token, atau kunci API di dalam kode. Simpan di *Script Properties* (Apps Script) atau *Secrets* (GitHub).
 
 ### 2. Atur DNS di penyedia domain
 Di panel DNS tempat domain warekesaunggul.com dibeli, tambahkan:
@@ -149,16 +151,29 @@ Disarankan juga memverifikasi domain di **GitHub → Settings (akun) → Pages �
 
 ### 3. Sambungkan ke sistem asli (Apps Script)
 1. Setelah Web App di-deploy (lihat *Memasang Mode Server*), salin **Web app URL** (`https://script.google.com/macros/s/…/exec`).
-2. Buka `docs/index.html` di GitHub (ikon ✏️), isi baris:
-   ```js
-   const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/…/exec';
-   ```
-   lalu **Commit changes**. Dalam 1–2 menit, warekesaunggul.com menampilkan sistem asli.
-3. Di `Code.gs`, `KONFIG.URL_PUBLIK` sudah berisi `https://warekesaunggul.com`, sehingga QR tanda tangan elektronik mengarah ke `https://warekesaunggul.com/?tte=KODE`. Halaman gerbang meneruskan kode tersebut ke halaman verifikasi.
+2. Di GitHub: **Settings → Secrets and variables → Actions → tab Variables → New repository variable**
+   - Name: `APPS_SCRIPT_URL`
+   - Value: URL Web App tadi
+3. Buka tab **Actions → Deploy situs (GitHub Pages) → Run workflow**. Dalam 1–2 menit, warekesaunggul.com menampilkan sistem asli. (Alternatif: isi langsung baris `const APPS_SCRIPT_URL = '';` di `docs/index.html`.)
+4. Di `Code.gs`, `KONFIG.URL_PUBLIK` sudah berisi `https://warekesaunggul.com`, sehingga QR tanda tangan elektronik mengarah ke `https://warekesaunggul.com/?tte=KODE`. Halaman gerbang meneruskan kode tersebut ke halaman verifikasi.
 
 Catatan:
 - Web App sebaiknya di-deploy dengan akses **Anyone**. Jika hanya *Anyone within Universitas Esa Unggul*, sebagian browser memblokir login Google di dalam bingkai. Pengguna dapat memakai tautan **Buka di tab baru** yang muncul di halaman gerbang.
-- Setelah memperbarui `index.html` aplikasi, salin juga ke `docs/demo/index.html` agar demo ikut terbarui.
+
+### 4. Deploy otomatis Apps Script (opsional)
+Workflow **Deploy Apps Script** (`.github/workflows/deploy-apps-script.yml`) mengirim `apps-script/*.gs`, `appsscript.json`, dan `index.html` ke proyek Apps Script setiap ada perubahan di `main`, lalu memperbarui deployment Web App (URL tetap sama). Selama belum dikonfigurasi, workflow ini dilewati tanpa error.
+
+Persiapan sekali saja:
+1. Buka **script.google.com/home/usersettings** dengan akun pemilik proyek → aktifkan **Google Apps Script API**.
+2. Di komputer (perlu Node.js): `npm install -g @google/clasp@2.4.2`, lalu `clasp login` dan masuk dengan akun pemilik proyek.
+3. Buka berkas `~/.clasprc.json` (Windows: `C:\Users\<nama>\.clasprc.json`), salin seluruh isinya.
+4. GitHub → **Settings → Secrets and variables → Actions**:
+   - tab **Secrets** → *New repository secret* → `CLASPRC_JSON` = isi berkas tadi.
+   - tab **Variables** → `SCRIPT_ID` = Apps Script ▸ **Project Settings ▸ IDs ▸ Script ID**.
+   - tab **Variables** → `DEPLOYMENT_ID` = Apps Script ▸ **Deploy ▸ Manage deployments** ▸ *Deployment ID* Web App (berawalan `AKfycb…`).
+5. **Actions → Deploy Apps Script → Run workflow** untuk mencoba.
+
+> `CLASPRC_JSON` setara akses penuh ke akun Google tersebut. Simpan hanya sebagai **Secret**, jangan pernah di kode. Jika bocor, cabut di **myaccount.google.com/permissions**.
 
 ## Alur kerja
 

@@ -1,0 +1,68 @@
+# Deploy otomatis backend Google Apps Script (clasp) setiap ada perubahan di main.
+# Dilewati dengan aman bila secret CLASPRC_JSON / variabel SCRIPT_ID belum diisi.
+#   Secret   CLASPRC_JSON  : isi berkas ~/.clasprc.json setelah `clasp login`
+#   Variabel SCRIPT_ID     : Project Settings ▸ IDs ▸ Script ID
+#   Variabel DEPLOYMENT_ID : (opsional) ID deployment Web App yang sudah ada,
+#                            agar URL /exec tetap sama dan langsung memakai versi baru.
+name: Deploy Apps Script
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'apps-script/**'
+      - '.github/workflows/deploy-apps-script.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-script
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+      SCRIPT_ID: ${{ vars.SCRIPT_ID }}
+      DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID }}
+    steps:
+      - name: Periksa konfigurasi
+        id: cek
+        run: |
+          if [ -z "$CLASPRC_JSON" ] || [ -z "$SCRIPT_ID" ]; then
+            echo "::notice::Deploy Apps Script dilewati: isi secret CLASPRC_JSON dan variabel SCRIPT_ID (lihat PANDUAN-PEMASANGAN.md)."
+            echo "jalan=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "jalan=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.cek.outputs.jalan == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.cek.outputs.jalan == 'true'
+        with:
+          node-version: 20
+
+      - name: Push & deploy dengan clasp
+        if: steps.cek.outputs.jalan == 'true'
+        run: |
+          set -euo pipefail
+          npm install -g @google/clasp@2.4.2
+          printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
+          rm -rf build && mkdir build
+          cp apps-script/*.gs apps-script/appsscript.json build/
+          cp index.html build/index.html
+          printf '{"scriptId":"%s","rootDir":"build"}' "$SCRIPT_ID" > .clasp.json
+          clasp push --force
+          DESC="GitHub ${GITHUB_SHA::7}"
+          if [ -n "$DEPLOYMENT_ID" ]; then
+            clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "$DESC"
+          else
+            clasp version "$DESC"
+            echo "::notice::Kode sudah di-push. Isi variabel DEPLOYMENT_ID agar Web App otomatis memakai versi baru."
+          fi
