@@ -9,6 +9,7 @@ on:
     paths:
       - 'index.html'
       - 'docs/**'
+      - 'apps-script/index.html'
       - '.github/workflows/deploy-pages.yml'
   workflow_dispatch:
 
@@ -39,6 +40,9 @@ jobs:
           mkdir -p _site/demo
           cp index.html _site/demo/index.html
           sed -i "s/__VERSI__/${GITHUB_SHA::7}/" _site/demo/index.html
+          # Aplikasi untuk mode server: dimuat oleh pemuat kecil di Apps Script (apps-script/index.html)
+          mkdir -p _site/app
+          cp _site/demo/index.html _site/app/index.html
           # Pastikan domain kustom ikut terbit
           test -s _site/CNAME || echo 'warekesaunggul.com' > _site/CNAME
           # Isi URL Web App Apps Script bila variabel repo diisi

@@ -1479,7 +1479,7 @@ async function saveAgenda(id){
   if (!f.date) errs.date = 'Pilih tanggal.';
   if (!f.start) errs.start = 'Isi jam mulai.';
   if (!f.end || toMin(f.end) <= toMin(f.start)) errs.end = 'Jam selesai harus setelah jam mulai.';
-  if (f.link && !/^https?:\/\//.test(f.link)) errs.link = 'Tautan harus diawali https://';
+  if (f.link && !/^https?:\/{2}/.test(f.link)) errs.link = 'Tautan harus diawali https://';
   if (!markErr('fAg', errs)) return;
   await busy('#bAg', async () => {
     const old = id ? S().agenda.find(x=>x.id===id) : null;
@@ -2100,7 +2100,7 @@ function decideForm(id, kind){
 function decConflict(id){ const f = document.getElementById('fDec'); if (!f || !f.date) return; const c = f.date.value ? conflictsOf({date:f.date.value, start:f.start.value, end:f.end.value}) : []; $('#decConf').innerHTML = c.length ? `<div class="alert warn">${ic('alert')}<div><b>Bentrok:</b> ${c.map(a=>esc(a.title)+' ('+a.start+'–'+a.end+')').join('; ')}</div></div>` : (f.date.value?`<div class="alert ok">${ic('checkc')}<div>Waktu ini kosong di agenda Wakil Rektor.</div></div>`:''); }
 async function approveReq(id){
   const r = S().requests.find(x=>x.id===id); const f = formData('fDec');
-  if (r.needMeeting){ const errs = {}; if (!f.date) errs.date='Wajib'; if (!f.start) errs.start='Wajib'; if (!f.end || toMin(f.end)<=toMin(f.start)) errs.end='Harus setelah jam mulai'; if (f.link && !/^https?:\/\//.test(f.link)) errs.link='Diawali https://'; if (!markErr('fDec', errs)) return; }
+  if (r.needMeeting){ const errs = {}; if (!f.date) errs.date='Wajib'; if (!f.start) errs.start='Wajib'; if (!f.end || toMin(f.end)<=toMin(f.start)) errs.end='Harus setelah jam mulai'; if (f.link && !/^https?:\/{2}/.test(f.link)) errs.link='Diawali https://'; if (!markErr('fDec', errs)) return; }
   await busy('#bDec', async () => {
     let ag = null;
     if (r.needMeeting){
@@ -2722,7 +2722,7 @@ function dcmDetail(id){
     <div class="sec"><h4>Peserta / pihak hadir</h4><div>${esc(d.participants||'-')}${p.count?` · ${esc(p.count)} orang`:''}</div></div>
     ${p.speakers?`<div class="sec"><h4>Narasumber / tokoh</h4><div>${esc(p.speakers)}</div></div>`:''}
     ${(d.files||[]).length?`<div class="sec"><h4>Berkas pendukung</h4>${d.files.map(f=>`<div>${f.url?`<a href="${esc(f.url)}" target="_blank" rel="noopener">${ic('file')}${esc(f.name)}</a>`:`${ic('file')}${esc(f.name)}`}</div>`).join('')}</div>`:''}
-    ${d.links?`<div class="sec"><h4>Tautan terkait</h4>${d.links.split('\n').filter(Boolean).map(l=>/^https:\/\//.test(l)?`<div><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></div>`:`<div>${esc(l)}</div>`).join('')}</div>`:''}
+    ${d.links?`<div class="sec"><h4>Tautan terkait</h4>${d.links.split('\n').filter(Boolean).map(l=>/^https:\/{2}/.test(l)?`<div><a href="${esc(l)}" target="_blank" rel="noopener">${esc(l)}</a></div>`:`<div>${esc(l)}</div>`).join('')}</div>`:''}
     ${d.driveFolderUrl && staff?`<div class="sec"><h4>Penyimpanan</h4><a href="${esc(d.driveFolderUrl)}" target="_blank" rel="noopener">${ic('ext')}Buka folder kegiatan di Google Drive</a></div>`:''}`,
     foot:`${staff?`<button class="btn btn-danger" onclick="delDcm('${d.id}')">${ic('trash')}Hapus</button>`:''}<span style="flex:1"></span>${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="window.print()">${ic('printer')}Cetak</button>`}${staff?`<button class="btn btn-primary" onclick="dcmForm('${d.id}')">${ic('edit')}Ubah</button>`:''}`});
 }
@@ -2894,14 +2894,14 @@ function reNph(){ const el = $('#nPh'); if (el) el.innerHTML = newsPhHtml(); }
 function readNewsForm(d){
   const f = formData('fNews');
   const kut = f.kutipan.split('\n').map(l=>l.trim()).filter(Boolean).map(l => { const m = l.split(/\s+[—–-]\s+/); return {teks:m[0].replace(/^["“]|["”]$/g,''), sumber:m.slice(1).join(' — ')}; });
-  return {...d.news, status:f.status, url:/^https:\/\//.test(f.url||'') ? f.url : '', judul:f.judul, subjudul:f.subjudul, lead:f.lead, isi:f.isi.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean), kutipan:kut,
+  return {...d.news, status:f.status, url:/^https:\/{2}/.test(f.url||'') ? f.url : '', judul:f.judul, subjudul:f.subjudul, lead:f.lead, isi:f.isi.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean), kutipan:kut,
     meta_deskripsi:f.meta_deskripsi, kata_kunci:f.kata_kunci.split(',').map(s=>s.trim()).filter(Boolean), tagar:f.tagar.split(/[\s,]+/).filter(Boolean).map(t=>'#'+t.replace(/^#+/,'')), caption_medsos:f.caption_medsos,
     keterangan_foto: st.tmpPhotos.filter(p=>p.pub).map(p=>p.caption||'')};
 }
 async function saveNews(id, preview){
   const d = S().documentation.find(x=>x.id===id); const f = formData('fNews');
   if (!f.judul){ markErr('fNews', {judul:'Judul wajib diisi.'}); return; }
-  if (f.status==='terbit' && f.url && !/^https:\/\//.test(f.url)){ markErr('fNews', {url:'Gunakan tautan https://'}); return; }
+  if (f.status==='terbit' && f.url && !/^https:\/{2}/.test(f.url)){ markErr('fNews', {url:'Gunakan tautan https://'}); return; }
   const n = readNewsForm(d);
   if (n.status !== (d.news.status||'draf')){ if (n.status==='disetujui'){ n.approvedBy = me().name; n.approvedAt = nowISO(); } if (n.status==='terbit'){ n.publishedAt = nowISO(); n.publishedBy = me().name; } }
   const rec = {...d, news:{...n, updatedAt:nowISO()}, photos:st.tmpPhotos};

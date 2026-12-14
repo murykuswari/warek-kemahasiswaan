@@ -3,6 +3,7 @@
 Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, permohonan tanda tangan berkas, dan dokumentasi kegiatan Wakil Rektor Bidang Kemahasiswaan.
 
 - `index.html`: aplikasi lengkap. Buka langsung di browser untuk Mode Demo.
+- `apps-script/index.html`: **pemuat kecil** untuk Apps Script. Aplikasi lengkap diambil dari https://warekesaunggul.com/app/ (diterbitkan otomatis dari `index.html`), jadi perubahan tampilan tidak perlu disalin ke Apps Script lagi. Catatan: penyaring HTML Apps Script menghapus teks setelah `//` di luar string, jadi jangan menaruh aplikasi lengkap langsung di Apps Script.
 - `apps-script/`: backend Google Apps Script (Google Sheets, Gmail, Google Calendar, Drive).
 - `apps-script/PemindaiEmail.gs`: email undangan dan permintaan tanda tangan yang masuk ke mury@esaunggul.ac.id otomatis tampil di dashboard. Undangan divalidasi menjadi agenda; permintaan TTD langsung ditandatangani (TTE). Setelah itu dibalas dengan surat formal dari Gmail WR.
 - Tanda tangan elektronik (TTE): QR berlogo Esa Unggul + halaman verifikasi publik sebagai pengganti tanda tangan basah, atas nama Dr. Mury Kuswari, S.Pd., M.Si. Admin dapat membubuhkan TTE atas mandat WR (sertifikat massal). Contoh: `contoh-TTE-UEU-TTE-2026-DEMO0001.png`.

@@ -57,8 +57,8 @@ jobs:
           printf '%s' "$CLASPRC_JSON" > ~/.clasprc.json
           rm -rf build && mkdir build
           cp apps-script/*.gs apps-script/appsscript.json build/
-          cp index.html build/index.html
-          sed -i "s/__VERSI__/${GITHUB_SHA::7}/" build/index.html
+          # Pemuat kecil: aplikasi lengkap diambil dari https://warekesaunggul.com/app/
+          cp apps-script/index.html build/index.html
           printf '{"scriptId":"%s","rootDir":"build"}' "$SCRIPT_ID" > .clasp.json
           clasp push --force
           DESC="GitHub ${GITHUB_SHA::7}"

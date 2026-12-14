@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body style="margin:0;font-family:Arial,sans-serif;color:#46566A;background:#F4F7FB">
+<div id="pemuat" style="padding:48px 16px;text-align:center;font-size:14px">Memuat dashboard...</div>
+<script>
+(function () {
+  var URL_APLIKASI = 'https://warekesaunggul.com/app/index.html';
+  function gagal(pesan) {
+    document.getElementById('pemuat').innerHTML = '<b>Aplikasi gagal dimuat.</b><br>' + pesan +
+      '<br><br><button onclick="location.reload()">Muat ulang</button>';
+  }
+  fetch(URL_APLIKASI + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (html) { document.open(); document.write(html); document.close(); })
+    .catch(function (e) { gagal(String(e && e.message || e)); });
+})();
+</script>
+</body>
+</html>
