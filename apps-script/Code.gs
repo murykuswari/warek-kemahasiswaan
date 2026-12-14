@@ -218,6 +218,8 @@ function delete_(col, id) {
 function readSettings_() { return findById_('settings', 'settings') || {}; }
 function saveSettings_(obj) { obj.id = 'settings'; upsert_('settings', obj); return obj; }
 function strip_(u) { if (!u) return u; const c = Object.assign({}, u); delete c.passHash; return c; }
+// Foto profil: gambar kecil (data URL) yang sudah diperkecil di peramban
+function fotoOk_(p) { return typeof p === 'string' && p.length <= 40000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(p); }
 function emailOk_(e) { return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e || '').trim()); }
 function todayStr_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'); }
 
@@ -265,6 +267,7 @@ function apiRegister(user, passHash) {
     phone: String(user.phone).slice(0, 40), identityNo: String(user.identityNo || '').slice(0, 40), unit: String(user.unit).slice(0, 160),
     jabatan: String(user.jabatan || '').slice(0, 120), active: true, createdAt: new Date().toISOString(), passHash: passHash
   };
+  if (fotoOk_(user.photo)) { u.photo = user.photo; u.photoAt = new Date().toISOString(); }
   upsert_('users', u);
   return { token: startSession_(u), user: strip_(u) };
 }
@@ -290,6 +293,7 @@ function apiGetData(token) {
     data.settings = {};
     PUBLIC_SETTINGS.forEach(function (k) { data.settings[k] = settings[k]; });
   }
+  data.settings.fotoWajib = true;   // server ini menyimpan foto profil → wajib bagi pemohon
   try { data.settings.appUrl = /^https:\/\/[\w.-]+(\/.*)?$/.test(KONFIG.URL_PUBLIK || '') ? KONFIG.URL_PUBLIK.replace(/\/$/, '') + '/' : ScriptApp.getService().getUrl(); } catch (e) { /* belum di-deploy */ }
   if (isStaff_(u)) {
     data.settings.aiReady = !!PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
@@ -317,6 +321,7 @@ function apiSave(token, col, item) {
       if (!emailOk_(email)) throw new Error('Email tidak valid.');
       if (readAll_('users').some(function (x) { return x.id !== merged.id && String(x.email).toLowerCase() === email; })) throw new Error('Email sudah dipakai akun lain.');
       merged.email = email;
+      if ('photo' in item && item.photo && !fotoOk_(item.photo)) throw new Error('Foto profil tidak valid atau terlalu besar.');
     } else {
       merged = item;
       // jangan menimpa status balasan yang sudah diproses pemindai (cegah kirim ganda)
@@ -327,6 +332,10 @@ function apiSave(token, col, item) {
       if (item.id !== u.id) throw new Error('Akses ditolak.');
       merged = Object.assign({}, existing);
       ['name', 'greet', 'phone', 'identityNo', 'unit', 'jabatan', 'address'].forEach(function (k) { if (k in item) merged[k] = String(item[k] || '').slice(0, 300); });
+      if ('photo' in item) {
+        if (item.photo && !fotoOk_(item.photo)) throw new Error('Foto profil tidak valid atau terlalu besar.');
+        if (item.photo !== existing.photo) { merged.photo = item.photo || ''; merged.photoAt = item.photo ? new Date().toISOString() : ''; }
+      }
     } else if (col === 'requests') {
       if (item.userId !== u.id || (existing && existing.userId !== u.id)) throw new Error('Akses ditolak.');
       if (['menunggu', 'dibatalkan'].indexOf(item.status) < 0) throw new Error('Status tidak diizinkan.');

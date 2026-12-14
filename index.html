@@ -139,6 +139,11 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .chip i{width:8px;height:8px;border-radius:2px;display:inline-block}
 .avatar{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;color:#fff;background:var(--blue);flex:none}
 .avatar.sm{width:30px;height:30px;font-size:11.5px}
+.avatar.lg{width:88px;height:88px;font-size:28px}
+.avatar.foto{background:var(--gray-50,#F1F4F8)!important;overflow:hidden}.avatar.foto img{width:100%;height:100%;object-fit:cover;display:block}
+.foto-box{display:flex;gap:16px;align-items:center;flex-wrap:wrap;padding:14px;border:1px dashed #CBD5E1;border-radius:12px;margin-bottom:16px}
+.foto-box .ket{flex:1;min-width:180px;font-size:13px;line-height:1.5}
+.riw .li{align-items:flex-start}.riw .last{font-size:12px;color:#64748B;margin-top:3px}
 .hero{background:linear-gradient(120deg,var(--blue-900),var(--blue-700) 60%,var(--blue));color:#fff;border-radius:16px;padding:22px 26px;display:flex;gap:20px;align-items:center;position:relative;overflow:hidden;margin-bottom:18px}
 .hero:after{content:"";position:absolute;right:-70px;top:-90px;width:220px;height:220px;border-radius:50%;border:30px solid rgba(239,89,47,.7)}
 .hero h2{margin:0 0 4px;font-size:21px;font-weight:800}
@@ -598,7 +603,20 @@ const avColor = s => ['#0876B9','#EF592F','#15925F','#6D4BD8','#0A2F4E','#B7791F
 const badge = (st, map) => { const x = map[st] || {label:st, tone:'gray'}; return `<span class="badge dotted tone-${x.tone}">${esc(x.label)}</span>`; };
 const catChip = c => { const x = CATS[c] || CATS.lainnya; return `<span class="chip" style="background:${x.bg};color:${x.color}"><i style="background:${x.color}"></i>${esc(x.label)}</span>`; };
 const roleBadge = r => `<span class="badge tone-${(ROLES[r]||{}).tone||'gray'}">${esc((ROLES[r]||{}).label||r)}</span>`;
-const avatar = (name, cls='') => `<div class="avatar ${cls}" style="background:${avColor(name)}">${esc(initials(name))}</div>`;
+const fotoOk = p => typeof p === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(p);
+const avatar = (name, cls='', photo='') => fotoOk(photo)
+  ? `<div class="avatar foto ${cls}"><img src="${photo}" alt="Foto ${esc(name||'')}" loading="lazy"></div>`
+  : `<div class="avatar ${cls}" style="background:${avColor(name)}">${esc(initials(name))}</div>`;
+const fotoWajib = () => !SERVER || !!settings().fotoWajib;   /* server lama belum menyimpan foto → belum diwajibkan */
+const fotoUser = id => { const u = (S().users||[]).find(x => x.id === id); return u && u.photo || ''; };
+/* Foto profil: dipotong persegi di tengah, diperkecil ke 160 px (± 5–8 KB) */
+function fotoProfil(file){
+  return readFile(file).then(src => new Promise((res, rej) => { const img = new Image(); img.onload = () => {
+    const sisi = Math.min(img.width, img.height), N = 160, c = document.createElement('canvas'); c.width = c.height = N;
+    c.getContext('2d').drawImage(img, (img.width-sisi)/2, (img.height-sisi)/2, sisi, sisi, 0, 0, N, N);
+    let q = .82, out = c.toDataURL('image/jpeg', q); while (out.length > 14000 && q > .4) { q -= .1; out = c.toDataURL('image/jpeg', q); }
+    res(out); }; img.onerror = () => rej(new Error('Berkas bukan gambar yang valid.')); img.src = src; }));
+}
 const emailOk = e => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(e||'').trim());
 const overlap = (a, b) => a.date === b.date && toMin(a.start) < toMin(b.end) && toMin(b.start) < toMin(a.end);
 const fileSize = b => b > 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1,Math.round(b/1024))+' KB';
@@ -992,7 +1010,7 @@ function render(){
     <aside class="side" id="side">
       <div class="side-top"><img src="${LOGO}" alt="Universitas Esa Unggul"><div class="unit">Sistem Agenda & Layanan<br>Wakil Rektor Bidang Kemahasiswaan</div></div>
       <nav class="nav">${nav}</nav>
-      <div class="side-user">${avatar(u.name)}<div style="min-width:0;flex:1"><div class="nm">${esc(u.name)}</div><div class="rl">${esc(ROLES[u.role].label)}</div></div>
+      <div class="side-user">${avatar(u.name,'',u.photo)}<div style="min-width:0;flex:1"><div class="nm">${esc(u.name)}</div><div class="rl">${esc(ROLES[u.role].label)}</div></div>
         <button class="icon-btn" title="Keluar" aria-label="Keluar" onclick="doLogout()">${ic('logout')}</button></div>
     </aside>
     <div class="main">
@@ -1112,6 +1130,9 @@ function viewLogin(){
           <div class="field"><label>Saya mendaftar sebagai <span class="req">*</span></label>
             <select class="input" name="role" onchange="regRoleChange(this.value)"><option value="mahasiswa">Mahasiswa Universitas Esa Unggul</option><option value="dosen">Dosen / Tenaga Kependidikan / Biro</option><option value="eksternal">Pihak Luar / Mitra (instansi, perusahaan, tamu)</option></select></div>
           <div class="field"><label>Nama lengkap <span class="req">*</span></label><input class="input" name="name" autocomplete="name"></div>
+          <div class="field"><label>Foto profil terbaru <span class="req">*</span></label>
+            <div class="row" style="gap:12px"><div id="regFotoPv">${avatar('?','lg',st.regFoto)}</div><div><button type="button" class="btn btn-sm btn-ghost" id="bRegFoto" onclick="pilihFotoDaftar()">${ic('camera')}${st.regFoto?'Ganti foto':'Ambil / pilih foto'}</button>
+            <span class="hint" style="display:block">Foto terbaru, wajah terlihat jelas. Dipakai untuk verifikasi saat pertemuan.</span><span id="regFotoErr" style="display:block;color:var(--red);font-size:12px;font-weight:600"></span></div></div></div>
           <div class="f2">
             <div class="field"><label>Email aktif <span class="req">*</span></label><input class="input" name="email" type="email" autocomplete="email"></div>
             <div class="field"><label>No. HP / WhatsApp <span class="req">*</span></label><input class="input" name="phone" inputmode="tel" placeholder="08xx-xxxx-xxxx"></div>
@@ -1189,8 +1210,16 @@ function lanjutAjukan(){
   st.ajukan = false;
   if (!isStaff()) startWizard();
 }
+async function pilihFotoDaftar(){
+  const [file] = await pickFiles('image/*'); if (!file) return;
+  try { st.regFoto = await fotoProfil(file); } catch(e){ toast(errMsg(e), 'warn'); return; }
+  const pv = $('#regFotoPv'); if (pv) pv.innerHTML = avatar('?','lg',st.regFoto);
+  const b = $('#bRegFoto'); if (b) b.lastChild.textContent = 'Ganti foto';
+  const er = $('#regFotoErr'); if (er) er.textContent = '';
+}
 async function doRegister(){
   const f = formData('fReg'); const errs = {};
+  if (!fotoOk(st.regFoto)) { const er = $('#regFotoErr'); if (er) er.textContent = 'Unggah foto profil terbaru.'; toast('Unggah foto profil terbaru terlebih dahulu.', 'warn'); return; }
   if (f.name.length < 3) errs.name = 'Nama lengkap wajib diisi.';
   if (!emailOk(f.email)) errs.email = 'Email tidak valid. Konfirmasi jadwal dikirim ke email ini.';
   if (!/^[0-9+\-\s]{9,}$/.test(f.phone)) errs.phone = 'Nomor HP minimal 9 digit.';
@@ -1201,7 +1230,8 @@ async function doRegister(){
   if (f.pass !== f.pass2) errs.pass2 = 'Kata sandi tidak sama.';
   if (!markErr('fReg', errs)) return;
   await busy('#bReg', async () => {
-    await Api.register({role:f.role, name:f.name, email:f.email.toLowerCase(), phone:f.phone, identityNo:f.identityNo, unit:f.unit, jabatan:f.jabatan}, f.pass);
+    await Api.register({role:f.role, name:f.name, email:f.email.toLowerCase(), phone:f.phone, identityNo:f.identityNo, unit:f.unit, jabatan:f.jabatan, photo:st.regFoto, photoAt:nowISO()}, f.pass);
+    st.regFoto = '';
     st.route = 'home'; render(); toast('Akun dibuat. Silakan ajukan pertemuan.'); lanjutAjukan();
   });
 }
@@ -1220,6 +1250,7 @@ const profileMissing = u => {
   if (!u.name) miss.push('Nama'); if (!emailOk(u.email)) miss.push('Email'); if (!u.phone) miss.push('No. HP');
   if (!u.unit) miss.push('Prodi/Fakultas/Biro/Instansi'); if (u.role!=='eksternal' && !u.identityNo) miss.push(u.role==='mahasiswa'?'NIM':'NIDN/NIP');
   if (u.role==='eksternal' && !u.jabatan) miss.push('Jabatan');
+  if (fotoWajib() && !fotoOk(u.photo)) miss.push('Foto profil terbaru');
   return miss;
 };
 const reqWhen = r => r.date ? `${fmtD(r.date,{short:true})} · ${r.start}–${r.end}` : (r.needMeeting ? 'Waktu belum ditentukan' : 'Tanpa pertemuan (titip berkas)');
@@ -1275,6 +1306,7 @@ function homeStaff(){
         <div class="card-b" style="padding-top:4px;padding-bottom:4px">${todays.length ? `<ul class="tl">${todays.map(a=>agendaRow(a)).join('')}</ul>` : emptyBox('cal','Tidak ada agenda hari ini','Gunakan waktu kosong untuk menindaklanjuti berkas dan pengajuan.')}</div></div>
       <div class="card"><div class="card-h"><h3>7 Hari ke Depan</h3><span class="sub">${next7.length} agenda</span></div>
         <div class="card-b">${next7.length ? groupByDay(next7) : emptyBox('cal','Belum ada agenda','Agenda yang disetujui akan muncul di sini.')}</div></div>
+      ${riwayatCard(S().requests, true)}
     </div>
     <div class="stack">
       ${homeTasksCard()}
@@ -1298,8 +1330,23 @@ function groupByDay(list){
   const g = {}; list.forEach(a => (g[a.date] = g[a.date] || []).push(a));
   return Object.entries(g).map(([d, arr]) => `<div class="daygroup">${['Hari ini','Besok'].includes(relDay(d)) ? relDay(d)+' · ' : ''}${fmtD(d,{short:true})}</div><ul class="tl">${arr.map(a=>agendaRow(a,{noPrep:true})).join('')}</ul>`).join('');
 }
+/* ---- Riwayat pengajuan (beranda) ---- */
+const tglAkhir = r => { const h = (r.history||[]); return (h.length ? h[h.length-1].at : '') || r.updatedAt || r.createdAt || ''; };
+function riwayatCard(list, staff){
+  const all = [...list].sort((a,b) => tglAkhir(b).localeCompare(tglAkhir(a)));
+  const n = k => all.filter(r => k.includes(r.status)).length;
+  const rows = all.slice(0, 8).map(r => { const h = (r.history||[]); const last = h[h.length-1];
+    return `<div class="li clickable" onclick="${staff?'reqDetail':'myReqDetail'}('${r.id}')">${staff ? avatar(r.applicant.name,'sm',fotoUser(r.userId)) : `<div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('inbox')}</div></div>`}
+      <div class="grow" style="min-width:0"><div class="row wrap" style="gap:6px"><span class="xs muted b">${esc(r.code||'')}</span>${catChip(r.category)}<span class="right">${badge(r.status, RSTAT)}</span></div>
+      <div class="li-title" style="margin-top:4px">${esc(r.title)}</div>
+      <div class="meta">${staff ? `<span>${esc(r.applicant.name)}</span>` : ''}<span>${ic('clock')}Diajukan ${fmtDT(r.createdAt)}</span></div>
+      ${last ? `<div class="last">Terakhir: <b>${esc(last.action)}</b>${staff && last.by ? ' oleh ' + esc(last.by) : ''} · ${fmtDT(last.at)}</div>` : ''}</div></div>`; }).join('');
+  return `<div class="card riw"><div class="card-h"><h3>Riwayat Pengajuan</h3><span class="sub">${all.length} pengajuan · ${n(['disetujui','selesai'])} disetujui · ${n(['ditolak','dibatalkan'])} ditolak/batal</span>
+    <div class="act"><button class="btn btn-sm btn-ghost" onclick="${staff ? "st.reqTab='semua';go('requests')" : "go('myreq')"}">Semua riwayat</button></div></div>
+    <div class="card-b" style="padding-top:4px;padding-bottom:4px">${rows || emptyBox('inbox','Belum ada riwayat','Pengajuan yang pernah dikirim akan tercatat di sini.')}</div></div>`;
+}
 function reqMini(r){
-  return `<div class="li clickable" onclick="reqDetail('${r.id}')">${avatar(r.applicant.name,'sm')}<div class="grow"><div class="li-title">${esc(r.title)}</div>
+  return `<div class="li clickable" onclick="reqDetail('${r.id}')">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div class="grow"><div class="li-title">${esc(r.title)}</div>
     <div class="meta"><span>${esc(r.applicant.name)}</span>${roleBadge(r.applicant.role)}</div><div class="meta" style="margin-top:3px"><span>${ic('clock')}${reqWhen(r)}</span></div></div>${ic('right')}</div>`;
 }
 
@@ -1320,6 +1367,7 @@ function homeApplicant(){
           <div class="row"><span class="xs muted b">${esc(r.code)}</span>${catChip(r.category)}<span class="right">${badge(r.status, RSTAT)}</span></div>
           <div class="li-title" style="margin:6px 0 2px">${esc(r.title)}</div><div class="meta"><span>${ic('clock')}${reqWhen(r)}</span></div>
           ${statusTrack(r)}</div>`).join('') : emptyBox('inbox','Belum ada pengajuan aktif','Mulai dengan memilih jadwal yang tersedia.', `<button class="btn btn-primary" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button>`)}</div></div>
+      ${riwayatCard(mine, false)}
     </div>
     <div class="stack">
       <div class="card"><div class="card-h"><h3>Slot Terdekat yang Tersedia</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('available')">Lihat semua</button></div></div>
@@ -2070,7 +2118,7 @@ VIEWS.requests = () => {
   <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari kode, nama, judul, instansi…" value="${esc(st.reqQ)}" oninput="st.reqQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengajuan"></div><div class="grow"></div><span class="small muted">${list.length} pengajuan</span></div>
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Kode</th><th>Pemohon</th><th>Keperluan</th><th>Waktu diminta</th><th>Diajukan</th><th>Status</th></tr></thead><tbody>
   ${list.map(r => `<tr onclick="reqDetail('${r.id}')"><td style="white-space:nowrap"><span class="b">${esc(r.code)}</span></td>
-    <td><div class="row">${avatar(r.applicant.name,'sm')}<div><div class="t1">${esc(r.applicant.name)}</div><div class="t2">${esc(ROLES[r.applicant.role].label)} · ${esc(r.applicant.unit)}</div></div></div></td>
+    <td><div class="row">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div><div class="t1">${esc(r.applicant.name)}</div><div class="t2">${esc(ROLES[r.applicant.role].label)} · ${esc(r.applicant.unit)}</div></div></div></td>
     <td><div class="t1">${esc(r.title)}</div><div style="margin-top:3px">${catChip(r.category)} ${r.attachments.length?`<span class="xs muted">${ic('file')} ${r.attachments.length} berkas</span>`:''}</div></td>
     <td><div class="small">${reqWhen(r)}</div>${r.slotId?'<div class="t2">Slot tersedia</div>':r.date?'<div class="t2">Usulan pemohon</div>':''}</td>
     <td class="small muted">${fmtDT(r.createdAt)}</td><td>${badge(r.status, RSTAT)}</td></tr>`).join('')}</tbody></table>`
@@ -2086,7 +2134,7 @@ function reqDetail(id){
     <div class="row wrap" style="margin-bottom:16px">${badge(r.status,RSTAT)}${catChip(r.category)}${r.needMeeting?'':'<span class="badge tone-gray">Tanpa pertemuan</span>'}</div>
     ${conf.length?`<div class="alert warn">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>esc(a.title)+' ('+a.start+'–'+a.end+')').join('; ')}. Sesuaikan waktu saat menyetujui.</div></div>`:''}
     ${r.adminNote && ['revisi','ditolak'].includes(r.status) ? `<div class="notebox" style="margin-bottom:16px"><b>Catatan:</b> ${esc(r.adminNote)}</div>`:''}
-    <div class="sec"><h4>Biodata pemohon</h4><div class="row" style="margin-bottom:12px">${avatar(r.applicant.name)}<div><div class="b">${esc(r.applicant.name)}</div><div class="small muted">${esc(r.applicant.jabatan||'')}</div></div><span class="right">${roleBadge(r.applicant.role)}</span></div>
+    <div class="sec"><h4>Biodata pemohon</h4><div class="row" style="margin-bottom:12px">${avatar(r.applicant.name,'lg',fotoUser(r.userId))}<div><div class="b">${esc(r.applicant.name)}</div><div class="small muted">${esc(r.applicant.jabatan||'')}</div></div><span class="right">${roleBadge(r.applicant.role)}</span></div>
       <dl class="dl"><dt>Email</dt><dd><a href="mailto:${esc(r.applicant.email)}">${esc(r.applicant.email)}</a></dd><dt>No. HP</dt><dd>${esc(r.applicant.phone)}</dd>
       <dt>${r.applicant.role==='mahasiswa'?'NIM':r.applicant.role==='dosen'?'NIDN/NIP':'No. identitas'}</dt><dd>${esc(r.applicant.identityNo||'-')}</dd><dt>Prodi / Biro / Instansi</dt><dd>${esc(r.applicant.unit)}</dd></dl></div>
     <div class="sec"><h4>Detail pengajuan</h4><dl class="dl">
@@ -3007,7 +3055,7 @@ VIEWS.users = () => {
   return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari nama, email, unit…" value="${esc(st.userQ)}" oninput="st.userQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengguna"></div>
     <div class="row small">${Object.entries(ROLES).map(([k,r])=>`<span class="badge tone-${r.tone}">${r.label}: ${S().users.filter(u=>u.role===k).length}</span>`).join('')}</div><div class="grow"></div><button class="btn btn-primary" onclick="userForm()">${ic('plus')}Tambah Pengguna</button></div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Prodi / Biro / Instansi</th><th>Kontak</th><th>Pengajuan</th><th>Status</th></tr></thead><tbody>
-  ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm')}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td>${roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
+  ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm',u.photo)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td>${roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
   </tbody></table></div></div>`;
 };
 function userForm(id){
@@ -3077,8 +3125,11 @@ function resetDemo(){ confirmBox('Reset data contoh?', 'Semua data di browser in
 VIEWS.profile = () => {
   const u = me(); const miss = isStaff() ? [] : profileMissing(u);
   const L = {mahasiswa:['NIM','Program Studi / Fakultas / Biro / Instansi','Jabatan / Organisasi'], dosen:['NIDN / NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], eksternal:['NIK / No. Identitas','Program Studi / Fakultas / Biro / Instansi','Jabatan di Instansi'], admin:['NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], warek:['NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan']}[u.role];
-  return `<div class="grid g-main"><div class="card"><div class="card-h">${avatar(u.name)}<div><h3>${esc(u.name)}</h3><div class="sub">${esc(ROLES[u.role].label)} · terdaftar ${fmtDT(u.createdAt)}</div></div></div><div class="card-b">
+  return `<div class="grid g-main"><div class="card"><div class="card-h">${avatar(u.name,'',u.photo)}<div><h3>${esc(u.name)}</h3><div class="sub">${esc(ROLES[u.role].label)} · terdaftar ${fmtDT(u.createdAt)}</div></div></div><div class="card-b">
     ${miss.length?`<div class="alert warn">${ic('alert')}<div>Lengkapi: <b>${miss.join(', ')}</b>. Biodata lengkap wajib sebelum mengajukan.</div></div>`:(!isStaff()?`<div class="alert ok">${ic('checkc')}<div>Biodata lengkap. Konfirmasi jadwal akan dikirim ke <b>${esc(u.email)}</b>.</div></div>`:'')}
+    <div class="foto-box">${avatar(u.name,'lg',u.photo)}<div class="ket"><b>Foto profil</b>${isStaff()?'':' <span class="req">*</span>'}<br>
+      <span class="muted">Gunakan <b>foto terbaru</b> (maks. 6 bulan terakhir), wajah terlihat jelas, latar polos. ${u.photoAt ? 'Diperbarui ' + fmtDT(u.photoAt) + '.' : 'Belum ada foto.'}</span>
+      <div class="row wrap" style="gap:8px;margin-top:8px"><button type="button" class="btn btn-sm btn-primary" id="bFoto" onclick="gantiFoto()">${ic('camera')}${u.photo?'Ganti foto':'Unggah foto'}</button>${u.photo?`<button type="button" class="btn btn-sm btn-ghost" onclick="hapusFoto()">${ic('x')}Hapus</button>`:''}</div></div></div>
     <form id="fPro" onsubmit="event.preventDefault();saveProfile()">
       <div class="field"><label>Nama lengkap (beserta gelar) <span class="req">*</span></label><input class="input" name="name" value="${esc(u.name)}"></div>
       ${isWarek() ? `<div class="field"><label>Nama & gelar pada tanda tangan elektronik <span class="req">*</span></label><input class="input" name="signName" value="${esc(u.signName||WR_SIGN_DEFAULT)}"><span class="hint">Tampil pada kode QR, lembar pengesahan, halaman verifikasi, dan balasan email. Contoh: Dr. Mury Kuswari, S.Pd., M.Si</span></div>` : ''}
@@ -3098,6 +3149,17 @@ VIEWS.profile = () => {
       <div class="field"><label>Ulangi kata sandi baru</label><input class="input" type="password" name="p2" autocomplete="new-password"></div>
       <button class="btn btn-ghost" id="bPw">${ic('key')}Perbarui Kata Sandi</button></form></div></div></div></div>`;
 };
+async function gantiFoto(){
+  const [file] = await pickFiles('image/*'); if (!file) return;
+  await busy('#bFoto', async () => {
+    const photo = await fotoProfil(file);
+    await Api.save('users', {...me(), photo, photoAt: nowISO()}); render(); toast('Foto profil diperbarui.');
+  });
+}
+function hapusFoto(){
+  confirmBox('Hapus foto profil?', 'Foto profil Anda akan dihapus. Pemohon wajib memiliki foto sebelum mengajukan jadwal.', 'Hapus', async () => {
+    await Api.save('users', {...me(), photo:'', photoAt:''}); closeModal(); render(); toast('Foto profil dihapus.'); }, true);
+}
 async function saveProfile(){
   const f = formData('fPro'); const u = me(); const errs = {};
   if (f.name.length<3) errs.name='Wajib diisi.'; if (!emailOk(f.email)) errs.email='Email tidak valid.'; if (!f.phone) errs.phone='Wajib diisi.';
