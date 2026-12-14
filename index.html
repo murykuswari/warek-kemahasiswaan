@@ -683,6 +683,36 @@ const Api = {
     if (SERVER) await gs('apiSetPassword', DB.token, userId, h);
     else { const u = S().users.find(u => u.id === userId); u.passHash = h; persistLocal(); }
   },
+  async gantiSandi(oldPass, newPass){
+    const oh = await passHash(me().email, oldPass), nh = await passHash(me().email, newPass);
+    if (SERVER) return gs('apiGantiSandi', DB.token, oh, nh);
+    const u = S().users.find(x => x.id === me().id);
+    if (!u || u.passHash !== oh) throw new Error('Kata sandi lama tidak sesuai.');
+    if (oh === nh) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
+    u.passHash = nh; persistLocal();
+  },
+  async lupaSandi(email){
+    email = email.trim().toLowerCase();
+    if (SERVER) return gs('apiLupaSandi', email);
+    const kode = String(100000 + Math.floor(Math.random()*900000));
+    DB.resetDemo = {email, kode, until: Date.now() + 15*60000};
+    toast('Mode Demo: email tidak benar-benar dikirim. Kode verifikasi: ' + kode, 'warn');
+    return {menit:15};
+  },
+  async resetSandi(email, kode, newPass){
+    email = email.trim().toLowerCase();
+    const nh = await passHash(email, newPass);
+    if (SERVER){
+      const r = await gs('apiResetSandi', email, kode.trim(), nh);
+      DB.token = r.token; localStorage.setItem(SS_KEY, r.token); await Api.reload(); return;
+    }
+    const d = DB.resetDemo;
+    if (!d || d.email !== email || Date.now() > d.until) throw new Error('Kode tidak berlaku atau sudah kedaluwarsa. Minta kode baru.');
+    if (d.kode !== kode.trim()) throw new Error('Kode verifikasi salah.');
+    const u = S().users.find(x => x.email.toLowerCase() === email);
+    if (!u) throw new Error('Akun tidak ditemukan.');
+    u.passHash = nh; persistLocal(); DB.resetDemo = null; DB.me = u; localStorage.setItem(SS_KEY, u.id);
+  },
   async saveSettings(obj){
     DB.data.settings = Object.assign(settings(), obj);
     if (SERVER) await gs('apiSaveSettings', DB.token, DB.data.settings); else persistLocal();
@@ -1040,8 +1070,9 @@ function viewLogin(){
           <div class="field"><label for="lp">Kata sandi</label><input class="input" id="lp" name="pass" type="password" autocomplete="current-password"></div>
           <button class="btn btn-primary btn-block" id="bLogin" type="submit">Masuk ke Dashboard</button>
         </form>
+        <button type="button" class="vlink" onclick="st.loginTab='lupa';st.lupa={step:1,email:($('#le')||{}).value||''};render()">${ic('key')}Lupa kata sandi?</button>
         <button type="button" class="vlink" onclick="openVerify('')">${ic('shield')}Cek keabsahan tanda tangan elektronik (TTE)</button>
-      ` : `
+      ` : t==='lupa' ? lupaView() : `
         <h2>Daftar akun pemohon</h2><p class="sub">Untuk dosen, mahasiswa, dan pihak luar. Biodata dengan email aktif wajib diisi — konfirmasi jadwal dikirim ke email ini.</p>
         <form id="fReg" onsubmit="event.preventDefault();doRegister()">
           <div class="field"><label>Saya mendaftar sebagai <span class="req">*</span></label>
@@ -1064,6 +1095,38 @@ function viewLogin(){
         </form>`}
     </div></section>
   </div>`;
+}
+function lupaView(){
+  const L = st.lupa || (st.lupa = {step:1, email:''});
+  const back = `<button type="button" class="vlink" onclick="st.loginTab='masuk';st.lupa=null;render()">Kembali ke halaman masuk</button>`;
+  if (L.step === 1) return `
+    <h2>Lupa kata sandi</h2><p class="sub">Masukkan email akun Anda. Kami kirim kode verifikasi 6 digit ke email tersebut.</p>
+    <form id="fLupa1" onsubmit="event.preventDefault();lupaKirim()">
+      <div class="field"><label for="re">Email akun</label><input class="input" id="re" name="email" type="email" autocomplete="username" value="${esc(L.email||'')}" placeholder="nama@esaunggul.ac.id"></div>
+      <button class="btn btn-primary btn-block" id="bLupa1" type="submit">Kirim Kode Verifikasi</button>
+    </form>${back}`;
+  return `
+    <h2>Masukkan kode verifikasi</h2><p class="sub">Jika <b>${esc(L.email)}</b> terdaftar, kode 6 digit sudah dikirim ke email tersebut (berlaku 15 menit). Periksa juga folder Spam.</p>
+    <form id="fLupa2" onsubmit="event.preventDefault();lupaSimpan()">
+      <div class="field"><label for="rk">Kode verifikasi</label><input class="input" id="rk" name="kode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" style="letter-spacing:4px;font-weight:700"></div>
+      <div class="field"><label>Kata sandi baru</label><input class="input" name="p1" type="password" autocomplete="new-password"><span class="hint">Minimal 8 karakter.</span></div>
+      <div class="field"><label>Ulangi kata sandi baru</label><input class="input" name="p2" type="password" autocomplete="new-password"></div>
+      <button class="btn btn-primary btn-block" id="bLupa2" type="submit">Simpan Kata Sandi & Masuk</button>
+    </form>
+    <button type="button" class="vlink" onclick="lupaKirim(true)">Kirim ulang kode</button>${back}`;
+}
+async function lupaKirim(ulang){
+  const L = st.lupa;
+  if (!ulang){ const f = formData('fLupa1'); if (!markErr('fLupa1', emailOk(f.email) ? {} : {email:'Masukkan email yang valid.'})) return; L.email = f.email.toLowerCase(); }
+  await busy(ulang ? null : '#bLupa1', async () => { await Api.lupaSandi(L.email); L.step = 2; render(); if (SERVER) toast('Kode verifikasi dikirim. Periksa email Anda.'); });
+}
+async function lupaSimpan(){
+  const f = formData('fLupa2'); const errs = {};
+  if (!/^\d{6}$/.test(f.kode||'')) errs.kode = 'Kode terdiri dari 6 angka.';
+  if ((f.p1||'').length < 8) errs.p1 = 'Minimal 8 karakter.';
+  if (f.p1 !== f.p2) errs.p2 = 'Kata sandi tidak sama.';
+  if (!markErr('fLupa2', errs)) return;
+  await busy('#bLupa2', async () => { await Api.resetSandi(st.lupa.email, f.kode, f.p1); st.lupa = null; st.loginTab = 'masuk'; st.route = 'home'; render(); toast('Kata sandi berhasil diubah. Anda sudah masuk.'); });
 }
 function regRoleChange(r){
   const m = {mahasiswa:['NIM','Program Studi / Fakultas / Biro / Instansi','Jabatan / Organisasi'], dosen:['NIDN / NIP','Program Studi / Fakultas / Biro / Instansi','Jabatan'], eksternal:['NIK / No. Identitas','Program Studi / Fakultas / Biro / Instansi','Jabatan di Instansi']}[r];
@@ -2978,7 +3041,8 @@ VIEWS.profile = () => {
       <label class="check"><input type="checkbox" id="tteDel" ${tteDelegated()?'checked':''} onchange="setTteDelegate(this.checked)">Izinkan admin rektorat membubuhkan TTE atas nama saya</label>
       <div class="hint" style="margin-top:6px">Untuk mengesahkan sertifikat atau surat yang dibuat sekretariat. Setiap TTE oleh admin mencatat nama admin pembubuh dan tampil di halaman verifikasi. Matikan kapan saja untuk menghentikan mandat.</div></div></div>` : ''}
     <div class="card"><div class="card-h"><h3>Ganti Kata Sandi</h3></div><div class="card-b"><form id="fPw" onsubmit="event.preventDefault();changePw()">
-      <div class="field"><label>Kata sandi baru</label><input class="input" type="password" name="p1" autocomplete="new-password"></div>
+      <div class="field"><label>Kata sandi lama</label><input class="input" type="password" name="p0" autocomplete="current-password"></div>
+      <div class="field"><label>Kata sandi baru</label><input class="input" type="password" name="p1" autocomplete="new-password"><span class="hint">Minimal 8 karakter. Notifikasi perubahan dikirim ke email Anda.</span></div>
       <div class="field"><label>Ulangi kata sandi baru</label><input class="input" type="password" name="p2" autocomplete="new-password"></div>
       <button class="btn btn-ghost" id="bPw">${ic('key')}Perbarui Kata Sandi</button></form></div></div></div></div>`;
 };
@@ -2991,7 +3055,7 @@ async function saveProfile(){
   await busy('#bPro', async () => { const upd = {...u, ...f, email:u.email}; await Api.save('users', upd); render(); toast('Biodata tersimpan.'); });
 }
 async function setTteDelegate(v){ await Api.saveSettings({tteDelegate: !!v}); toast(v ? 'Admin diizinkan membubuhkan TTE atas nama Anda.' : 'Mandat TTE untuk admin dinonaktifkan.'); }
-async function changePw(){ const f = formData('fPw'); const errs={}; if ((f.p1||'').length<6) errs.p1='Minimal 6 karakter.'; if (f.p1!==f.p2) errs.p2='Tidak sama.'; if (!markErr('fPw',errs)) return; await busy('#bPw', async()=>{ await Api.setPassword(me().id, me().email, f.p1); document.getElementById('fPw').reset(); toast('Kata sandi diperbarui.'); }); }
+async function changePw(){ const f = formData('fPw'); const errs={}; if (!f.p0) errs.p0='Masukkan kata sandi lama.'; if ((f.p1||'').length<8) errs.p1='Minimal 8 karakter.'; if (f.p1!==f.p2) errs.p2='Tidak sama.'; if (!markErr('fPw',errs)) return; await busy('#bPw', async()=>{ await Api.gantiSandi(f.p0, f.p1); document.getElementById('fPw').reset(); toast('Kata sandi diperbarui.'); }); }
 
 /* ---- Pemohon: jadwal tersedia ---- */
 /* Waktu terisi yang boleh dilihat pemohon: hanya jam + keterangan umum (opsional), tanpa detail kegiatan. */

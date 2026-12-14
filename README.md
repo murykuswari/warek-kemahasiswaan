@@ -13,4 +13,6 @@ Dashboard untuk menjadwalkan agenda, pertemuan, bimbingan, undangan kegiatan, pe
 - `.github/workflows/`: deploy otomatis situs (GitHub Pages) dan backend Apps Script (clasp). Lihat `PANDUAN-PEMASANGAN.md`.
 - `PANDUAN-PEMASANGAN.md`: langkah pemasangan Mode Server dan alur kerja.
 
+- Akun: **Lupa kata sandi** di halaman masuk (kode verifikasi 6 digit dikirim ke email, berlaku 15 menit, maks. 5 percobaan) dan **Ganti kata sandi** di *Profil Saya* (wajib sandi lama). Setiap perubahan sandi dikirimi notifikasi email.
+
 Peran: Wakil Rektor, Admin Rektorat, Dosen, Mahasiswa, Pihak Luar.

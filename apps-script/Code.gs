@@ -360,6 +360,88 @@ function apiSetPassword(token, userId, passHash) {
   return true;
 }
 
+/** Ganti sandi sendiri: wajib menyertakan sandi lama. */
+function apiGantiSandi(token, oldHash, newHash) {
+  const u = me_(token);
+  if (!oldHash || u.passHash !== oldHash) { Utilities.sleep(600); throw new Error('Kata sandi lama tidak sesuai.'); }
+  if (!newHash || String(newHash).length < 20) throw new Error('Kata sandi baru tidak valid.');
+  if (newHash === oldHash) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
+  u.passHash = newHash;
+  upsert_('users', u);
+  kabarSandiDiubah_(u);
+  return true;
+}
+
+/* ------------------------------------------------ Lupa kata sandi (kode email) */
+const RESET_MENIT = 15, RESET_COBA = 5;
+function resetKey_(email) { return 'rs_' + hashPass_(email, 'reset'); }
+function kodeHash_(email, kode) { return hashPass_(email, 'kode:' + String(kode).trim()); }
+
+/** Langkah 1: kirim kode 6 digit ke email akun. Jawaban selalu sama agar email terdaftar tidak bisa ditebak. */
+function apiLupaSandi(email) {
+  email = String(email || '').trim().toLowerCase();
+  if (!emailOk_(email)) throw new Error('Email tidak valid.');
+  const cache = CacheService.getScriptCache();
+  const jeda = 'rsj_' + resetKey_(email);
+  if (cache.get(jeda)) throw new Error('Kode baru saja dikirim. Tunggu 1 menit sebelum meminta lagi.');
+  const u = readAll_('users').filter(function (x) { return String(x.email).toLowerCase() === email; })[0];
+  if (u && u.active !== false) {
+    const kode = String(100000 + parseInt(Utilities.getUuid().replace(/-/g, '').slice(0, 12), 16) % 900000);
+    cache.put(resetKey_(email), JSON.stringify({ h: kodeHash_(email, kode), coba: 0 }), RESET_MENIT * 60);
+    MailApp.sendEmail({
+      to: u.email, name: KONFIG.NAMA_PENGIRIM,
+      subject: 'Kode atur ulang kata sandi: ' + kode,
+      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d2939">' +
+        '<p>Yth. ' + esc_(u.name || u.email) + ',</p>' +
+        '<p>Kami menerima permintaan atur ulang kata sandi akun Anda di <b>Sistem Agenda Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul</b>.</p>' +
+        '<p>Kode verifikasi Anda:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px;color:#0876B9">' + kode + '</p>' +
+        '<p>Kode berlaku ' + RESET_MENIT + ' menit. Jangan berikan kode ini kepada siapa pun.</p>' +
+        '<p>Jika Anda tidak meminta atur ulang kata sandi, abaikan email ini. Kata sandi Anda tidak berubah.</p>' +
+        '<p>Salam,<br>' + esc_(KONFIG.NAMA_PENGIRIM) + '</p></div>'
+    });
+  } else {
+    Utilities.sleep(800);
+  }
+  cache.put(jeda, '1', 60);
+  return { menit: RESET_MENIT };
+}
+
+/** Langkah 2: verifikasi kode lalu simpan kata sandi baru. */
+function apiResetSandi(email, kode, newHash) {
+  email = String(email || '').trim().toLowerCase();
+  const cache = CacheService.getScriptCache(), key = resetKey_(email);
+  const raw = cache.get(key);
+  if (!raw) throw new Error('Kode tidak berlaku atau sudah kedaluwarsa. Minta kode baru.');
+  const r = JSON.parse(raw);
+  if (r.h !== kodeHash_(email, kode)) {
+    r.coba++;
+    if (r.coba >= RESET_COBA) { cache.remove(key); throw new Error('Kode salah ' + RESET_COBA + ' kali. Minta kode baru.'); }
+    cache.put(key, JSON.stringify(r), RESET_MENIT * 60);
+    Utilities.sleep(600);
+    throw new Error('Kode verifikasi salah. Sisa percobaan: ' + (RESET_COBA - r.coba) + '.');
+  }
+  if (!newHash || String(newHash).length < 20) throw new Error('Kata sandi baru tidak valid.');
+  const u = readAll_('users').filter(function (x) { return String(x.email).toLowerCase() === email; })[0];
+  if (!u || u.active === false) throw new Error('Akun tidak ditemukan atau dinonaktifkan.');
+  cache.remove(key);
+  u.passHash = newHash;
+  upsert_('users', u);
+  kabarSandiDiubah_(u);
+  return { token: startSession_(u), user: strip_(u) };
+}
+
+function kabarSandiDiubah_(u) {
+  try {
+    MailApp.sendEmail({
+      to: u.email, name: KONFIG.NAMA_PENGIRIM, subject: 'Kata sandi akun Anda telah diubah',
+      htmlBody: '<div style="font-family:Arial,sans-serif;font-size:14px;color:#1d2939"><p>Yth. ' + esc_(u.name || u.email) + ',</p>' +
+        '<p>Kata sandi akun Anda di Sistem Agenda Wakil Rektor Bidang Kemahasiswaan diubah pada ' +
+        Utilities.formatDate(new Date(), TZ, 'dd MMM yyyy HH:mm') + ' WIB.</p>' +
+        '<p>Jika bukan Anda yang melakukannya, segera gunakan menu <b>Lupa kata sandi</b> di halaman masuk dan hubungi admin rektorat.</p></div>'
+    });
+  } catch (e) { /* notifikasi tidak wajib */ }
+}
+
 function apiSaveSettings(token, obj) {
   const u = me_(token);
   if (!isStaff_(u)) throw new Error('Akses ditolak.');
