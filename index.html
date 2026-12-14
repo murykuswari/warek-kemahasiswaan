@@ -1041,7 +1041,6 @@ function viewLogin(){
           <button class="btn btn-primary btn-block" id="bLogin" type="submit">Masuk ke Dashboard</button>
         </form>
         <button type="button" class="vlink" onclick="openVerify('')">${ic('shield')}Cek keabsahan tanda tangan elektronik (TTE)</button>
-        ${SERVER ? '' : `<div class="demo"><h4>Akun demo — klik untuk masuk</h4><div class="demo-grid">${DEMO_ACCOUNTS.map(a=>`<button type="button" onclick="quickLogin('${a.email}','${a.pw}')">${avatar(ROLES[a.role].label,'sm')}<span>${ROLES[a.role].label}<small>${esc(a.pw)}</small></span></button>`).join('')}</div></div>`}
       ` : `
         <h2>Daftar akun pemohon</h2><p class="sub">Untuk dosen, mahasiswa, dan pihak luar. Biodata dengan email aktif wajib diisi — konfirmasi jadwal dikirim ke email ini.</p>
         <form id="fReg" onsubmit="event.preventDefault();doRegister()">
