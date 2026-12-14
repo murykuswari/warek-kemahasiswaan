@@ -38,6 +38,7 @@ jobs:
           # Demo selalu memakai versi aplikasi terbaru di root repo
           mkdir -p _site/demo
           cp index.html _site/demo/index.html
+          sed -i "s/__VERSI__/${GITHUB_SHA::7}/" _site/demo/index.html
           # Pastikan domain kustom ikut terbit
           test -s _site/CNAME || echo 'warekesaunggul.com' > _site/CNAME
           # Isi URL Web App Apps Script bila variabel repo diisi
