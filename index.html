@@ -311,6 +311,17 @@ textarea.input{min-height:90px;resize:vertical}
 .news-prev{border:1px solid var(--line);border-radius:12px;padding:22px;background:#fff}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}.stat-l{font-size:12px;color:var(--muted);font-weight:700}.stat-v{font-size:24px;font-weight:800}
 .tx-red{color:#C93B3B !important}
+.tk-list{display:flex;flex-direction:column}
+.tk-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px dashed var(--line-2)}.tk-row:last-child{border-bottom:0}
+.tk-row input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:var(--green);flex:none;cursor:pointer}
+.tk-main{cursor:pointer;min-width:0}.tk-t{font-weight:700;font-size:13.5px;line-height:1.35}.tk-row.done .tk-t{text-decoration:line-through;color:var(--muted)}
+.tk-row.tk-late{box-shadow:inset 3px 0 0 #C93B3B;padding-left:8px}.tk-row.tk-today{box-shadow:inset 3px 0 0 var(--orange);padding-left:8px}
+.tk-ag{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-grp+.tk-grp{margin-top:14px}.tk-gh{display:flex;gap:8px;align-items:center;margin-bottom:2px}
+.tk-quick{display:flex;gap:8px;align-items:center;padding:10px 12px;margin-bottom:14px}.tk-quick .ic{color:var(--muted);display:flex}.tk-quick input[type=date]{width:auto}
+.stat.clickable{cursor:pointer}.stat.clickable:hover{border-color:var(--blue)}
+@media(max-width:700px){.tk-quick{flex-wrap:wrap}.tk-quick input[name=qt]{flex:1 1 100%}}
+
 .mt-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}.mt-card{cursor:pointer;transition:box-shadow .15s}.mt-card:hover{box-shadow:var(--shadow-lg)}
 .mt-steps{display:flex;align-items:center;margin:10px 0 8px}.mt-steps i{flex:0 0 18px;height:2px;background:var(--line)}
 .mt-step{width:24px;height:24px;border-radius:99px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:800;border:2px solid #CBD5E1;color:#64748B;background:#fff}
@@ -591,7 +602,7 @@ function toast(msg, type='ok'){
 }
 
 /* ---------- Data & API ---------- */
-const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox','inbox','signatures'];
+const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox','inbox','signatures','tasks'];
 const DB = { data:null, token:null, me:null };
 const S = () => DB.data;
 const settings = () => DB.data.settings || {};
@@ -615,6 +626,7 @@ const Api = {
         if (raw && !DB.data.inbox.some(m => m.kind === 'ttd') && !DB.data.settings._ttdSeeded){ DB.data.inbox.push(inboxTtdSample()); DB.data.settings._ttdSeeded = true; persistLocal(); } }
       COLS.forEach(c => DB.data[c] = DB.data[c] || []);
       if (!DB.data.settings._seriesSeeded){ seedSeries(DB.data); DB.data.settings._seriesSeeded = true; persistLocal(); }
+      if (!DB.data.settings._tasksSeeded){ seedTasks(DB.data); DB.data.settings._tasksSeeded = true; persistLocal(); }
       if (!DB.data.settings._pubSeeded){ seedPub(DB.data.documentation.find(x => /MoU|kesepahaman/i.test(x.summary+x.title)) || DB.data.documentation[0]); DB.data.settings._pubSeeded = true; persistLocal(); }
       const wr = DB.data.users.find(u => u.id === 'usr_warek');
       if (raw && wr && wr.name === 'Wakil Rektor Bidang Kemahasiswaan') { wr.name = 'Dr. Mury Kuswari'; wr.greet = 'Pak Dr. Mury Kuswari'; if (DB.data.settings) DB.data.settings.warekName = 'Dr. Mury Kuswari'; persistLocal(); }
@@ -864,6 +876,7 @@ const NAV = {
     {id:'calendar', label:'Kalender', icon:'cal'},
     {id:'agenda', label:'Daftar Agenda', icon:'list'},
     {id:'meetings', label:'Rapat & Notulen', icon:'file', count:()=>S().agenda.filter(a=>a.status==='selesai' && a.category==='rapat' && !hasNotes(a) && a.date>=iso(addDays(new Date(),-30))).length},
+    {id:'tasks', label:'Tugas & Tindak Lanjut', icon:'checkc', count:()=>{ const c = taskCounts(); return c.late + c.today; }},
     {sec:'Layanan'},
     {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
     {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
@@ -889,7 +902,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
+const TITLES = {tasks:'Tugas & Tindak Lanjut', meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -909,6 +922,7 @@ function render(){
     const c = n.count ? n.count() : 0;
     return `<a class="${st.route===n.id?'on':''}" onclick="go('${n.id}')">${ic(n.icon)}<span>${n.label}</span>${c?`<span class="badge tone-orange">${c}</span>`:''}</a>`;
   }).join('');
+  if (isStaff() && st._tkToast !== me().id){ st._tkToast = me().id; const c = taskCounts(); if (c.late || c.today) setTimeout(() => toast(`Pengingat: ${[c.late?c.late+' tugas terlambat':'', c.today?c.today+' tugas jatuh tempo hari ini':''].filter(Boolean).join(', ')}. Buka menu Tugas & Tindak Lanjut.`, 'warn'), 500); }
   const unread = myNotifs().filter(n => !n.read).length;
   root.innerHTML = `
   <div class="app">
@@ -948,6 +962,7 @@ function myNotifs(){
     S().requests.filter(r => r.status==='pertimbangan').forEach(r => out.push({id:'p'+r.id, text:`Menunggu keputusan Wakil Rektor: "${r.title}"`, at:r.updatedAt||r.createdAt, ref:r.id, kind:'req'}));
     S().inbox.filter(m => m.status==='baru').forEach(m => out.push({id:'m'+m.id, text:`${m.kind==='ttd'?'Permintaan TTD':'Undangan'} via email dari ${m.fromName||m.from}: "${m.subject}"`, at:m.receivedAt, ref:m.id, kind:'inbox'}));
     S().documents.filter(d => d.status==='menunggu' && d.deadline && d.deadline <= todayS()).forEach(d => out.push({id:'d'+d.id, text:`Berkas jatuh tempo: ${d.title}`, at:d.createdAt, ref:d.id, kind:'doc'}));
+    allTasks().filter(taskReminding).forEach(t => out.push({id:'t'+t.key+'@'+t.due, text:`${taskState(t)==='late'?'Tugas terlambat':taskState(t)==='today'?'Tugas jatuh tempo hari ini':'Pengingat tugas'}: "${t.title}" (tenggat ${fmtD(t.due,{short:true,noDay:true})})`, at:(t.due+'T00:00:00')>(t.createdAt||'')?t.due+'T00:00:00':t.createdAt, ref:t.key, kind:'task'}));
     const seen = settings()['seen_'+me().id] || [];
     return out.map(n => ({...n, read: seen.includes(n.id)})).sort((a,b)=>b.at.localeCompare(a.at));
   }
@@ -966,7 +981,7 @@ async function markAllRead(){
 }
 async function openNotif(id, ref, kind){
   st.notifOpen = false;
-  if (isStaff()){ const seen = new Set(settings()['seen_'+me().id] || []); seen.add(id); await Api.saveSettings({['seen_'+me().id]:[...seen]}); render(); if (kind==='doc') { go('documents'); } else if (kind==='inbox') { go('inbox'); inboxDetail(ref); } else reqDetail(ref); }
+  if (isStaff()){ const seen = new Set(settings()['seen_'+me().id] || []); seen.add(id); await Api.saveSettings({['seen_'+me().id]:[...seen]}); render(); if (kind==='task') { go('tasks'); openTask(ref); } else if (kind==='doc') { go('documents'); } else if (kind==='inbox') { go('inbox'); inboxDetail(ref); } else reqDetail(ref); }
   else { const n = S().notifications.find(x=>x.id===id); if (n && !n.read){ n.read = true; await Api.save('notifications', n); } render(); if (ref) myReqDetail(ref); }
 }
 async function pushNotif(userId, text, ref){ if (!userId) return; await Api.save('notifications', {id:uid('ntf'), userId, text, ref, at:nowISO(), read:false}); }
@@ -1134,9 +1149,10 @@ function homeStaff(){
   const monthPrefix = t.slice(0,7);
   const byCat = Object.keys(CATS).map(k => [k, activeAgenda().filter(a => a.category===k && a.date.startsWith(monthPrefix)).length]);
   const maxCat = Math.max(1, ...byCat.map(x=>x[1]));
+  const tc = taskCounts(); const tLine = tc.late || tc.today ? ` <b style="color:#FFC9B8">${[tc.late?tc.late+' tugas terlambat':'', tc.today?tc.today+' tugas jatuh tempo hari ini':''].filter(Boolean).join(' dan ')}</b>.` : tc.open ? ` Ada ${tc.open} tugas tindak lanjut terbuka.` : '';
   const summary = isWarek()
-    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.${inbNew.length ? ` Ada <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) yang menunggu tindakan.` : ''}`
-    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) perlu ditindaklanjuti.` : ''}`;
+    ? `Hari ini ada <b>${todays.length} agenda</b>, <b>${pendingWR.length} pengajuan</b> menunggu keputusan Anda, dan <b>${docsWait.length} berkas</b> perlu ditandatangani.${inbNew.length ? ` Ada <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) yang menunggu tindakan.` : ''}${tLine}`
+    : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) perlu ditindaklanjuti.` : ''}${tLine}`;
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
     <div class="acts">${isAdmin()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
@@ -1154,6 +1170,7 @@ function homeStaff(){
         <div class="card-b">${next7.length ? groupByDay(next7) : emptyBox('cal','Belum ada agenda','Agenda yang disetujui akan muncul di sini.')}</div></div>
     </div>
     <div class="stack">
+      ${homeTasksCard()}
       ${isWarek() ? `<div class="card"><div class="card-h"><h3>Perlu Keputusan Anda</h3><span class="badge tone-purple">${pendingWR.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${pendingWR.length ? pendingWR.map(r => reqMini(r)).join('') : emptyBox('checkc','Semua sudah diputuskan','Pengajuan yang diteruskan admin akan tampil di sini.')}</div></div>`
       : `<div class="card"><div class="card-h"><h3>Antrian Verifikasi</h3><span class="badge tone-orange">${pendingAdm.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('requests')">Kelola</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
@@ -1317,6 +1334,7 @@ function agendaDetail(id){
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
     ${canNote(a) && a.status!=='dibatalkan' ? `<div class="sec"><h4>Notulen & catatan rapat</h4>${notesHtml(a,{ctx:'detail'})}${isStaff()?`<div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm ${hasNotes(a)?'btn-ghost':'btn-primary'}" onclick="notesForm('${a.id}')">${ic('edit')}${hasNotes(a)?'Ubah Notulen':'Tulis Notulen / Unggah Catatan'}</button></div>`:''}</div>` : ''}
     ${seriesOf(a).length > 1 ? `<div class="sec"><h4>Rangkaian rapat: ${esc(a.seriesTopic||seriesOf(a)[0].title)} <a class="xs" style="cursor:pointer;font-weight:700;text-transform:none;letter-spacing:0" onclick="seriesDetail('${seriesKey(a)}')">Lihat utuh →</a></h4>${seriesTimelineHtml(a, a.id)}</div>` : ''}
+    ${a.status!=='dibatalkan' ? agendaTasksHtml(a) : ''}
     <div class="sec"><h4>Kebutuhan & persiapan (${prep.filter(p=>p.done).length}/${prep.length})</h4>
       ${prep.length ? `<div class="checklist">${prep.map((p,i) => `<label><input type="checkbox" ${p.done?'checked':''} onchange="togglePrep('${a.id}',${i},this.checked)"><span class="${p.done?'done':''}">${esc(p.text)}</span></label>`).join('')}</div>` : '<div class="muted small">Belum ada daftar persiapan.</div>'}
       <form class="row" style="margin-top:10px" onsubmit="event.preventDefault();addPrep('${a.id}',this.p.value)"><input class="input" name="p" placeholder="Tambah kebutuhan, mis. naskah sambutan, berkas TTD…" aria-label="Tambah persiapan"><button class="btn btn-ghost">${ic('plus')}</button></form>
@@ -1581,6 +1599,168 @@ function seedSeries(data){
   const r3 = {...base, id:uid('agd'), title:r1.title, seq:3, seriesId:r1.id, seriesTopic:r1.title, status:'terjadwal', date:nx, description:`Rapat lanjutan (pertemuan ke-3) dari topik "${r1.title}".\n\nTindak lanjut yang perlu dilaporkan:\n- Menyusun RAB final (Bendahara Panitia)\n- Konfirmasi narasumber kuliah umum (Kabag Kemahasiswaan)\n- Revisi sesi hari ke-2 (Ketua Panitia)`,
     prep:[{text:'Laporan tindak lanjut: Menyusun RAB final — Bendahara Panitia',done:false},{text:'Laporan tindak lanjut: Konfirmasi narasumber kuliah umum — Kabag Kemahasiswaan',done:false},{text:'Laporan tindak lanjut: Revisi sesi hari ke-2 — Ketua Panitia',done:false}]};
   data.agenda.push(r1, r2, r3);
+}
+
+/* ---- Tugas & tindak lanjut (pengingat) ---- */
+const TASK_KIND = {agenda:{label:'Follow-up agenda', tone:'blue'}, diskusi:{label:'Hasil diskusi', tone:'purple'}, notulen:{label:'Dari notulen', tone:'green'}, lainnya:{label:'Tugas lain', tone:'gray'}};
+const TASK_PRI = {tinggi:{label:'Prioritas tinggi', tone:'red'}, normal:{label:'Normal', tone:'gray'}, rendah:{label:'Rendah', tone:'gray'}};
+const REMIND_OPT = [[0,'Pada hari tenggat'],[1,'H-1 (sehari sebelum)'],[2,'H-2'],[3,'H-3'],[7,'H-7 (seminggu sebelum)']];
+// Semua tugas: tugas yang dibuat langsung + butir tindak lanjut dari notulen rapat.
+function allTasks(){
+  const own = (S().tasks||[]).map(t => ({...t, key:t.id, src:t.kind||'lainnya', done:t.status==='done'}));
+  const fromNotes = S().agenda.filter(a => a.status !== 'dibatalkan' && a.notes && (a.notes.actions||[]).length).flatMap(a => a.notes.actions.map((x,i) => ({
+    key:`na:${a.id}:${i}`, src:'notulen', title:x.text, pic:x.pic||'', due:x.due||'', time:'', priority:'normal', remind:1, done:!!x.done, doneAt:x.doneAt||'', doneBy:x.doneBy||'', agendaId:a.id, idx:i, createdAt:(a.notes.updatedAt||a.createdAt||'')})));
+  return own.concat(fromNotes);
+}
+const taskState = t => { const td = todayS(); if (t.done) return 'done'; if (!t.due) return 'nodate'; if (t.due < td) return 'late'; if (t.due === td) return 'today'; if (t.due === iso(addDays(parseD(td),1))) return 'tomorrow'; if (t.due <= iso(addDays(parseD(td),7))) return 'week'; return 'later'; };
+const taskReminding = t => !t.done && t.due && t.due <= iso(addDays(parseD(todayS()), Number(t.remind ?? 1)));
+const taskAgenda = t => t.agendaId ? S().agenda.find(a => a.id === t.agendaId) : null;
+const taskSort = (a,b) => (a.due||'9999').localeCompare(b.due||'9999') || (a.time||'99').localeCompare(b.time||'99') || ((b.priority==='tinggi')-(a.priority==='tinggi'));
+function dueText(t){
+  if (!t.due) return '<span class="muted">Tanpa tenggat</span>';
+  const s = taskState(t), d = Math.round((parseD(todayS()) - parseD(t.due))/864e5);
+  const w = `${relDay(t.due)}${t.time?', '+t.time:''}`;
+  if (s === 'late') return `<b class="tx-red">Terlambat ${d} hari · ${fmtD(t.due,{short:true,noDay:true})}</b>`;
+  if (s === 'today') return `<b style="color:var(--orange)">Hari ini${t.time?', '+t.time:''}</b>`;
+  return t.done ? fmtD(t.due,{short:true,noDay:true}) : w;
+}
+function taskRow(t, opt={}){
+  const a = taskAgenda(t), s = taskState(t);
+  return `<div class="tk-row ${t.done?'done':''} tk-${s}">
+    <input type="checkbox" ${t.done?'checked':''} aria-label="Tandai selesai: ${esc(t.title)}" onchange="toggleTask('${t.key}',this.checked)">
+    <div class="grow tk-main" onclick="openTask('${t.key}')" role="button" tabindex="0">
+      <div class="tk-t">${esc(t.title)}</div>
+      <div class="meta">${opt.noKind?'':`<span class="badge tone-${TASK_KIND[t.src].tone}">${TASK_KIND[t.src].label}</span>`}${t.priority==='tinggi'&&!t.done?'<span class="badge tone-red">Prioritas tinggi</span>':''}<span>${ic('clock')}${dueText(t)}</span>${t.pic?`<span>${ic('user')}${esc(t.pic)}</span>`:''}${a&&!opt.noAgenda?`<span class="tk-ag">${ic('cal')}${esc(a.title)}</span>`:''}${taskReminding(t)&&s!=='late'&&s!=='today'?`<span title="Pengingat aktif">${ic('bell')}Pengingat</span>`:''}${t.done&&t.doneBy?`<span>${ic('check')}${esc(t.doneBy)}</span>`:''}</div>
+    </div></div>`;
+}
+async function toggleTask(key, v){
+  if (key.startsWith('na:')){
+    const [, aid, i] = key.split(':'); const a = S().agenda.find(x => x.id === aid); const x = a && a.notes && a.notes.actions[+i]; if (!x) return;
+    x.done = v; x.doneAt = v ? nowISO() : ''; x.doneBy = v ? me().name : '';
+    await Api.save('agenda', a);
+  } else {
+    const t = S().tasks.find(x => x.id === key); if (!t) return;
+    t.status = v ? 'done' : 'open'; t.doneAt = v ? nowISO() : ''; t.doneBy = v ? me().name : '';
+    await Api.save('tasks', t);
+  }
+  toast(v ? 'Tugas ditandai selesai.' : 'Tugas dibuka kembali.', v ? 'success' : 'info');
+  render(); if ($('#ovl') && st.taskOpen === key) openTask(key);
+}
+function openTask(key){
+  if (key.startsWith('na:')){ const aid = key.split(':')[1]; agendaDetail(aid); return; }
+  const t = allTasks().find(x => x.key === key); if (!t) return; st.taskOpen = key;
+  const a = taskAgenda(t);
+  modal({drawer:true, title:esc(t.title), sub:TASK_KIND[t.src].label, body:`
+    <div class="row wrap" style="margin-bottom:14px;gap:6px">${t.done?'<span class="badge tone-green">Selesai</span>':taskState(t)==='late'?'<span class="badge tone-red">Terlambat</span>':'<span class="badge tone-amber">Belum selesai</span>'}${t.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}</div>
+    <div class="sec"><h4>Rincian</h4><dl class="dl">
+      <dt>Tenggat</dt><dd>${t.due ? `${fmtD(t.due)}${t.time?', '+t.time+' WIB':''}` : 'Tanpa tenggat'}</dd>
+      <dt>Pengingat</dt><dd>${t.due ? (REMIND_OPT.find(o=>o[0]===Number(t.remind??1))||REMIND_OPT[1])[1] + ' · tampil di Beranda, notifikasi & email ringkasan pagi' : 'Isi tenggat agar pengingat aktif'}</dd>
+      <dt>PIC</dt><dd>${esc(t.pic||'-')}</dd>
+      <dt>Terkait</dt><dd>${a ? `<a style="cursor:pointer" onclick="agendaDetail('${a.id}')">${esc(a.title)}</a> <span class="xs muted">(${fmtD(a.date,{short:true})})</span>` : '-'}</dd>
+      <dt>Dibuat</dt><dd>${esc(t.createdBy||'-')} · ${t.createdAt?fmtDT(t.createdAt):''}</dd>
+      ${t.done?`<dt>Diselesaikan</dt><dd>${esc(t.doneBy||'-')} · ${t.doneAt?fmtDT(t.doneAt):''}</dd>`:''}
+    </dl></div>
+    ${t.note?`<div class="sec"><h4>Catatan / hasil diskusi</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(t.note).replace(/\n/g,'<br>')}</div></div>`:''}`,
+    foot:`<button class="btn btn-danger" onclick="delTask('${t.id}')">${ic('trash')}Hapus</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="taskForm('${t.id}')">${ic('edit')}Ubah</button>${t.done?`<button class="btn btn-ghost" onclick="toggleTask('${t.id}',false)">${ic('undo')}Buka Kembali</button>`:`<button class="btn btn-success" onclick="toggleTask('${t.id}',true)">${ic('check')}Tandai Selesai</button>`}`});
+}
+function delTask(id){ const t = S().tasks.find(x=>x.id===id); if (!t) return; confirmBox('Hapus tugas?', `Tugas "<b>${esc(t.title)}</b>" akan dihapus permanen.`, 'Hapus Tugas', async () => { await Api.remove('tasks', id); closeModal(); render(); toast('Tugas dihapus.','success'); }, true); }
+function taskForm(id, preset={}){
+  if (!isStaff()) return;
+  const t = id ? S().tasks.find(x => x.id === id) : {title:'', kind:preset.agendaId?'agenda':'lainnya', agendaId:'', due:iso(addDays(new Date(),3)), time:'', priority:'normal', pic:me().name, remind:1, note:'', ...preset};
+  if (!t) return;
+  const td = todayS();
+  const ags = S().agenda.filter(a => a.status !== 'dibatalkan' && (a.id === t.agendaId || a.date >= iso(addDays(parseD(td),-60)))).sort((a,b)=>b.date.localeCompare(a.date)).slice(0,80);
+  modal({title: id ? 'Ubah Tugas' : 'Tugas / Tindak Lanjut Baru', sub:'Tugas akan muncul di Beranda dan mengingatkan sesuai jadwal pengingat.', body:`
+  <form id="fTask" onsubmit="event.preventDefault();saveTask('${id||''}')">
+    <div class="field"><label for="tk_title">Apa yang harus diselesaikan? <span class="req">*</span></label><input class="input" id="tk_title" name="title" value="${esc(t.title)}" maxlength="200" placeholder="mis. Kirim draf MoU ke Biro Hukum"></div>
+    <div class="f2">
+      <div class="field"><label for="tk_kind">Jenis</label><select class="input" id="tk_kind" name="kind">${['agenda','diskusi','lainnya'].map(k=>`<option value="${k}" ${t.kind===k?'selected':''}>${TASK_KIND[k].label}</option>`).join('')}</select></div>
+      <div class="field"><label for="tk_ag">Terkait agenda <span class="muted xs">(opsional)</span></label><select class="input" id="tk_ag" name="agendaId"><option value="">— Tidak terkait agenda —</option>${ags.map(a=>`<option value="${a.id}" ${t.agendaId===a.id?'selected':''}>${fmtD(a.date,{short:true,noDay:true})} · ${esc(a.title.slice(0,70))}</option>`).join('')}</select></div>
+      <div class="field"><label for="tk_due">Tenggat</label><input class="input" type="date" id="tk_due" name="due" value="${esc(t.due||'')}"></div>
+      <div class="field"><label for="tk_time">Jam <span class="muted xs">(opsional)</span></label><input class="input" type="time" id="tk_time" name="time" value="${esc(t.time||'')}"></div>
+      <div class="field"><label for="tk_rem">Ingatkan</label><select class="input" id="tk_rem" name="remind">${REMIND_OPT.map(([v,l])=>`<option value="${v}" ${Number(t.remind??1)===v?'selected':''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="tk_pri">Prioritas</label><select class="input" id="tk_pri" name="priority">${Object.keys(TASK_PRI).map(k=>`<option value="${k}" ${t.priority===k?'selected':''}>${k==='tinggi'?'Tinggi':k==='normal'?'Normal':'Rendah'}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label for="tk_pic">PIC / penanggung jawab</label><input class="input" id="tk_pic" name="pic" value="${esc(t.pic||'')}" maxlength="120" placeholder="mis. Kabag Kemahasiswaan"></div>
+    <div class="field"><label for="tk_note">Catatan / hasil diskusi</label><textarea class="input" id="tk_note" name="note" rows="4" maxlength="3000" placeholder="Ringkasan diskusi, konteks, atau langkah yang disepakati">${esc(t.note||'')}</textarea></div>
+  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bTask" onclick="saveTask('${id||''}')">${ic('check')}Simpan Tugas</button>`});
+}
+async function saveTask(id){
+  const f = formData('fTask');
+  if (!markErr('fTask', f.title ? {} : {title:'Tuliskan tugas yang harus diselesaikan.'})) return;
+  if (f.agendaId && f.kind === 'lainnya') f.kind = 'agenda';
+  await busy('#bTask', async () => {
+    const old = id ? S().tasks.find(x => x.id === id) : null;
+    const t = {...(old||{id:uid('tsk'), status:'open', createdBy:me().name, createdAt:nowISO()}), title:f.title.slice(0,200), kind:f.kind, agendaId:f.agendaId, due:f.due, time:f.time, remind:Number(f.remind), priority:f.priority, pic:f.pic, note:f.note};
+    await Api.save('tasks', t);
+    closeModal(); render(); toast(id ? 'Tugas diperbarui.' : 'Tugas ditambahkan ke daftar & pengingat.', 'success');
+  });
+}
+async function quickTask(form){
+  const title = form.qt.value.trim(); if (!title){ form.qt.focus(); return; }
+  await Api.save('tasks', {id:uid('tsk'), status:'open', createdBy:me().name, createdAt:nowISO(), title:title.slice(0,200), kind:'lainnya', agendaId:'', due:form.qd.value, time:'', remind:1, priority:'normal', pic:me().name, note:''});
+  render(); toast('Tugas ditambahkan.', 'success'); const q = $('#qt'); if (q) q.focus();
+}
+function taskCounts(list = allTasks()){
+  const c = {late:0, today:0, week:0, open:0, done30:0, remind:0}; const lim = iso(addDays(new Date(),-30));
+  list.forEach(t => { const s = taskState(t); if (s === 'done'){ if ((t.doneAt||'').slice(0,10) >= lim) c.done30++; return; } c.open++; if (s==='late') c.late++; if (s==='today') c.today++; if (['tomorrow','week'].includes(s)) c.week++; if (taskReminding(t)) c.remind++; });
+  return c;
+}
+const TASK_GROUPS = [['late','Terlambat','red'],['today','Hari ini','orange'],['tomorrow','Besok','blue'],['week','7 hari ke depan','blue'],['later','Nanti','gray'],['nodate','Tanpa tenggat','gray']];
+VIEWS.tasks = () => {
+  const all = allTasks(), c = taskCounts(all), tab = st.tkTab || 'aktif', src = st.tkSrc || '', q = (st.tkQ||'').toLowerCase(), pic = st.tkPic || '';
+  const pics = [...new Set(all.map(t => t.pic).filter(Boolean))].sort();
+  let list = all.filter(t => (!src || t.src === src) && (!pic || t.pic === pic) && (!q || `${t.title} ${t.note||''} ${t.pic||''} ${(taskAgenda(t)||{}).title||''}`.toLowerCase().includes(q)));
+  const tabs = [['aktif','Belum selesai',t=>!t.done],['late','Terlambat',t=>taskState(t)==='late'],['today','Hari ini',t=>taskState(t)==='today'],['week','7 hari',t=>['today','tomorrow','week'].includes(taskState(t))],['done','Selesai',t=>t.done],['semua','Semua',()=>true]];
+  const cur = tabs.find(x => x[0] === tab) || tabs[0];
+  const shown = list.filter(cur[2]).sort(taskSort);
+  const body = !shown.length ? emptyBox('checkc', tab==='done' ? 'Belum ada tugas selesai' : all.some(t=>!t.done) ? 'Tidak ada tugas yang cocok' : 'Semua tugas sudah selesai', tab==='done' ? 'Tugas yang dicentang selesai akan tercatat di sini.' : 'Tambahkan tindak lanjut dari agenda, hasil diskusi, atau notulen rapat.', `<button class="btn btn-primary" onclick="taskForm()">${ic('plus')}Tugas Baru</button>`)
+    : (tab === 'aktif' || tab === 'semua') ? TASK_GROUPS.concat(tab==='semua'?[['done','Selesai','green']]:[]).map(([k,l,tone]) => { const g = shown.filter(t => taskState(t) === k); return g.length ? `<div class="tk-grp"><div class="tk-gh"><span class="badge tone-${tone}">${l}</span><span class="xs muted">${g.length} tugas</span></div>${g.map(t=>taskRow(t)).join('')}</div>` : ''; }).join('')
+    : (tab === 'done' ? shown.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')) : shown).map(t=>taskRow(t)).join('');
+  return `<div class="stats" style="margin-bottom:16px">
+      <div class="stat clickable" onclick="st.tkTab='late';render()"><div class="stat-l">Terlambat</div><div class="stat-v ${c.late?'tx-red':''}">${c.late}</div></div>
+      <div class="stat clickable" onclick="st.tkTab='today';render()"><div class="stat-l">Jatuh tempo hari ini</div><div class="stat-v" ${c.today?'style="color:var(--orange)"':''}>${c.today}</div></div>
+      <div class="stat clickable" onclick="st.tkTab='week';render()"><div class="stat-l">7 hari ke depan</div><div class="stat-v">${c.week}</div></div>
+      <div class="stat clickable" onclick="st.tkTab='done';render()"><div class="stat-l">Selesai (30 hari)</div><div class="stat-v" style="color:var(--green)">${c.done30}</div></div></div>
+    <form class="card tk-quick" onsubmit="event.preventDefault();quickTask(this)"><span class="ic">${ic('plus')}</span><input class="input" id="qt" name="qt" placeholder="Tambah tugas cepat, mis. Konfirmasi narasumber seminar…" aria-label="Tugas baru" maxlength="200"><input class="input" type="date" name="qd" value="${iso(addDays(new Date(),3))}" aria-label="Tenggat"><button class="btn btn-primary">Tambah</button><button type="button" class="btn btn-ghost" onclick="taskForm()" title="Isi lengkap: agenda terkait, PIC, pengingat">${ic('sliders')}Lengkap</button></form>
+    <div class="tabs">${tabs.map(([k,l,fn]) => `<button class="${cur[0]===k?'on':''}" onclick="st.tkTab='${k}';render()">${l} <span class="n">${list.filter(fn).length}</span></button>`).join('')}</div>
+    <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari tugas, PIC, atau agenda…" value="${esc(st.tkQ||'')}" oninput="st.tkQ=this.value;rerenderKeepFocus(this)" aria-label="Cari tugas"></div>
+      <select class="input" style="width:auto" onchange="st.tkSrc=this.value;render()" aria-label="Saring sumber"><option value="">Semua sumber</option>${Object.entries(TASK_KIND).map(([k,v])=>`<option value="${k}" ${src===k?'selected':''}>${v.label}</option>`).join('')}</select>
+      ${pics.length>1?`<select class="input" style="width:auto" onchange="st.tkPic=this.value;render()" aria-label="Saring PIC"><option value="">Semua PIC</option>${pics.map(p=>`<option ${pic===p?'selected':''}>${esc(p)}</option>`).join('')}</select>`:''}
+      <div class="grow"></div>${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="copyTasks()">${ic('file')}Salin Daftar</button>`}<button class="btn btn-primary" onclick="taskForm()">${ic('plus')}Tugas Baru</button></div>
+    <div class="card"><div class="card-b tk-list">${body}</div></div>`;
+};
+async function copyTasks(){
+  const open = allTasks().filter(t => !t.done).sort(taskSort);
+  const txt = ['DAFTAR TUGAS & TINDAK LANJUT — ' + fmtD(todayS()), ''].concat(open.map((t,i) => `${i+1}. ${t.title}${t.pic?' — PIC: '+t.pic:''}${t.due?' — tenggat '+fmtD(t.due,{short:true,noDay:true})+(taskState(t)==='late'?' (TERLAMBAT)':''):''}${taskAgenda(t)?' — terkait: '+taskAgenda(t).title:''}`)).join('\n');
+  const ok = await copyText(txt); toast(ok ? 'Daftar tugas disalin, siap ditempel ke WhatsApp/email.' : 'Peramban menolak menyalin otomatis.', ok ? 'success' : 'warn');
+}
+// Kartu Beranda: pengingat tugas yang terlambat, jatuh tempo, atau sudah masuk jadwal pengingat.
+function homeTasksCard(){
+  const all = allTasks(), c = taskCounts(all);
+  const rem = all.filter(t => !t.done && (taskReminding(t) || t.priority==='tinggi' && t.due && t.due <= iso(addDays(new Date(),7)))).sort(taskSort);
+  const next = all.filter(t => !t.done && !rem.includes(t)).sort(taskSort);
+  const show = rem.concat(next).slice(0,6);
+  return `<div class="card"><div class="card-h"><h3>Tugas & Tindak Lanjut</h3><div class="act"><button class="btn btn-sm btn-ghost" aria-label="Tugas baru" title="Tugas baru" onclick="taskForm()">${ic('plus')}</button><button class="btn btn-sm btn-ghost" onclick="go('tasks')">Semua (${c.open})</button></div></div>
+    <div class="card-b tk-list" style="padding-top:4px;padding-bottom:4px">${c.late||c.today?`<div class="row wrap" style="gap:6px;padding:8px 0 2px">${c.late?`<span class="badge tone-red">${c.late} terlambat</span>`:''}${c.today?`<span class="badge tone-orange">${c.today} jatuh tempo hari ini</span>`:''}</div>`:''}${show.length ? show.map(t=>taskRow(t,{noKind:true})).join('') + (c.open > show.length ? `<div class="xs muted" style="padding:8px 0">+${c.open-show.length} tugas lainnya</div>` : '') : emptyBox('checkc','Tidak ada tugas terbuka','Tambahkan tindak lanjut dari agenda atau hasil diskusi agar tidak terlewat.', `<button class="btn btn-sm btn-primary" onclick="taskForm()">${ic('plus')}Tugas Baru</button>`)}</div></div>`;
+}
+function agendaTasksHtml(a){
+  const list = (S().tasks||[]).filter(t => t.agendaId === a.id).map(t => ({...t, key:t.id, src:t.kind||'agenda', done:t.status==='done'})).sort(taskSort);
+  return `<div class="sec"><h4>Tindak lanjut agenda (${list.filter(t=>t.done).length}/${list.length})</h4>${list.length ? `<div class="tk-list">${list.map(t=>taskRow(t,{noAgenda:true})).join('')}</div>` : '<div class="muted small">Belum ada tindak lanjut. Catat hal yang harus diselesaikan dari agenda ini agar masuk pengingat dan Beranda.</div>'}
+    ${isStaff()?`<button class="btn btn-ghost btn-sm" style="margin-top:8px" onclick="taskForm(null,{agendaId:'${a.id}',kind:'agenda'})">${ic('plus')}Tambah Tindak Lanjut</button>`:''}</div>`;
+}
+function seedTasks(data){
+  if (!data) return; data.tasks = data.tasks || [];
+  const T = new Date(); T.setHours(0,0,0,0); const d = n => iso(addDays(T, n));
+  const ag = (data.agenda||[]).filter(a => a.status !== 'dibatalkan').sort((a,b)=>b.date.localeCompare(a.date));
+  const past = ag.find(a => a.date < d(0)), up = ag.find(a => a.date > d(0));
+  const base = {status:'open', createdBy:'Admin Rektorat', createdAt:nowISO(), time:'', note:'', remind:1, priority:'normal'};
+  data.tasks.push(
+    {...base, id:uid('tsk'), title:'Kirim surat tanggapan audiensi BEM ke Biro Kemahasiswaan', kind:'diskusi', agendaId:'', due:d(-1), pic:'Admin Rektorat', priority:'tinggi', note:'Hasil diskusi dengan Ketua BEM: tanggapan resmi WR atas usulan perubahan jam layanan kemahasiswaan.'},
+    {...base, id:uid('tsk'), title:'Finalisasi daftar penerima beasiswa prestasi', kind:past?'agenda':'lainnya', agendaId:past?past.id:'', due:d(0), time:'15:00', pic:'Kabag Kemahasiswaan'},
+    {...base, id:uid('tsk'), title:'Siapkan naskah sambutan WR', kind:up?'agenda':'lainnya', agendaId:up?up.id:'', due:d(2), pic:'Sekretariat Wakil Rektor', remind:2},
+    {...base, id:uid('tsk'), title:'Rekap laporan kegiatan UKM semester ganjil', kind:'lainnya', agendaId:'', due:d(10), pic:'Koordinator UKM', remind:3},
+    {...base, id:uid('tsk'), title:'Konfirmasi ruangan rapat evaluasi bersama Biro Umum', kind:'diskusi', agendaId:'', due:d(-2), pic:'Admin Rektorat', status:'done', doneAt:nowISO(), doneBy:'Admin Rektorat'});
 }
 
 /* ---- Integrasi kalender & email ---- */

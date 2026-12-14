@@ -60,7 +60,7 @@ const KONFIG = {
 // ===========================================================
 
 const APP_TITLE = 'Agenda Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul';
-const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox', 'signatures'];
+const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox', 'signatures', 'tasks'];
 const STAFF = ['admin', 'warek'];
 const APPLICANT = ['dosen', 'mahasiswa', 'eksternal'];
 const PUBLIC_SETTINGS = ['warekName', 'office', 'serviceHours', 'minNoticeDays'];
@@ -164,7 +164,15 @@ function db_() {
   if (!id) throw new Error('Sistem belum di-setup. Jalankan fungsi setup() terlebih dahulu.');
   return SpreadsheetApp.openById(id);
 }
-function sheet_(col) { return db_().getSheetByName(col); }
+function sheet_(col) {
+  const ss = db_(); let sh = ss.getSheetByName(col);
+  if (!sh && COLLECTIONS.indexOf(col) >= 0) {           // koleksi baru (mis. tasks) dibuat otomatis
+    sh = ss.insertSheet(col);
+    sh.getRange(1, 1, 1, 3).setValues([['id', 'data', 'updatedAt']]).setFontWeight('bold');
+    sh.setFrozenRows(1); sh.setColumnWidth(2, 600);
+  }
+  return sh;
+}
 function readAll_(col) {
   const sh = sheet_(col); if (!sh) return [];
   const last = sh.getLastRow(); if (last < 2) return [];
@@ -695,16 +703,17 @@ function kirimPengingatHarian() {
   const agenda = readAll_('agenda').filter(function (a) { return a.status === 'terjadwal'; });
   const todays = agenda.filter(function (a) { return a.date === today; }).sort(function (a, b) { return a.start.localeCompare(b.start); });
   const docs = readAll_('documents').filter(function (d) { return d.status === 'menunggu'; });
-  if (st.warekEmail && (todays.length || docs.length)) {
+  const tugas = tugasPengingat_(today);
+  if (st.warekEmail && (todays.length || docs.length || tugas.length)) {
     const rows = todays.map(function (a) {
       return '<tr><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6;font-weight:bold;white-space:nowrap">' + a.start + '–' + a.end + '</td><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6"><b>' + esc_(a.title) + '</b><br><span style="color:#64748B">' + esc_(a.location || a.mode) + '</span></td></tr>';
     }).join('');
     MailApp.sendEmail({
       to: st.warekEmail, name: KONFIG.NAMA_PENGIRIM,
-      subject: 'Agenda hari ini — ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy') + ' (' + todays.length + ' kegiatan)',
+      subject: 'Agenda hari ini — ' + Utilities.formatDate(new Date(), TZ, 'dd/MM/yyyy') + ' (' + todays.length + ' kegiatan' + (tugas.length ? ', ' + tugas.length + ' tugas perlu ditindaklanjuti' : '') + ')',
       htmlBody: '<div style="font-family:Arial,sans-serif;color:#15202B;max-width:600px"><div style="height:5px;background:#0876B9"></div><h2 style="color:#0876B9">Agenda Hari Ini</h2>' +
         (todays.length ? '<table style="border-collapse:collapse;width:100%;font-size:14px">' + rows + '</table>' : '<p>Tidak ada agenda terjadwal.</p>') +
-        '<p style="margin-top:18px"><b>' + docs.length + '</b> berkas menunggu tanda tangan.</p><p style="color:#64748B;font-size:12px">Sistem Agenda WR Kemahasiswaan — Universitas Esa Unggul</p></div>'
+        tugasHtml_(tugas, today) + '<p style="margin-top:18px"><b>' + docs.length + '</b> berkas menunggu tanda tangan.</p><p style="color:#64748B;font-size:12px">Sistem Agenda WR Kemahasiswaan — Universitas Esa Unggul</p></div>'
     });
   }
   const reqs = readAll_('requests');
@@ -717,6 +726,27 @@ function kirimPengingatHarian() {
         '<p><b>' + esc_(a.title) + '</b><br>Pukul ' + a.start + '–' + a.end + ' WIB<br>' + esc_(a.location || '') + (a.link ? '<br>Tautan: ' + esc_(a.link) : '') + '</p><p>Mohon hadir 10 menit sebelum jadwal. Terima kasih.</p></div>'
     });
   });
+}
+/** Tugas terbuka yang terlambat, jatuh tempo, atau sudah masuk jadwal pengingatnya (H-n). */
+function tugasPengingat_(today) {
+  const base = new Date(today + 'T00:00:00');
+  const lim = function (n) { return Utilities.formatDate(new Date(base.getTime() + (Number(n) || 0) * 864e5), TZ, 'yyyy-MM-dd'); };
+  const ags = readAll_('agenda'); const agMap = {}; ags.forEach(function (a) { agMap[a.id] = a; });
+  const list = readAll_('tasks').filter(function (t) { return t.status !== 'done' && t.due; })
+    .map(function (t) { return { title: t.title, due: t.due, time: t.time || '', pic: t.pic || '', remind: t.remind == null ? 1 : t.remind, agenda: t.agendaId && agMap[t.agendaId] ? agMap[t.agendaId].title : '', prio: t.priority }; });
+  ags.filter(function (a) { return a.status !== 'dibatalkan' && a.notes && a.notes.actions; }).forEach(function (a) {
+    a.notes.actions.forEach(function (x) { if (!x.done && x.due && x.text) list.push({ title: x.text, due: x.due, time: '', pic: x.pic || '', remind: 1, agenda: a.title + ' (notulen)', prio: '' }); });
+  });
+  return list.filter(function (t) { return t.due <= lim(t.remind); }).sort(function (a, b) { return (a.due + a.time).localeCompare(b.due + b.time); });
+}
+function tugasHtml_(list, today) {
+  if (!list.length) return '';
+  return '<h3 style="color:#0876B9;margin:22px 0 6px">Tugas & Tindak Lanjut (' + list.length + ')</h3><table style="border-collapse:collapse;width:100%;font-size:14px">' + list.map(function (t) {
+    const late = t.due < today, now = t.due === today;
+    const lbl = late ? '<b style="color:#C93B3B">Terlambat</b>' : now ? '<b style="color:#EF592F">Hari ini</b>' : esc_(t.due.split('-').reverse().join('/'));
+    return '<tr><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6;white-space:nowrap;vertical-align:top">' + lbl + (t.time ? '<br>' + esc_(t.time) : '') + '</td><td style="padding:8px 12px;border-bottom:1px solid #EEF2F6"><b>' + esc_(t.title) + '</b>' + (t.prio === 'tinggi' ? ' <span style="color:#C93B3B">(prioritas tinggi)</span>' : '') +
+      '<br><span style="color:#64748B">' + [t.pic ? 'PIC: ' + esc_(t.pic) : '', t.agenda ? 'Terkait: ' + esc_(t.agenda) : ''].filter(Boolean).join(' · ') + '</span></td></tr>';
+  }).join('') + '</table>';
 }
 function esc_(s) { return String(s || '').replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 

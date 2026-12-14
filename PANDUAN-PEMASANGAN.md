@@ -61,7 +61,7 @@ Sebaiknya gunakan **akun Google Workspace @esaunggul.ac.id milik sekretariat/adm
    - *Execute as*: **Me**
    - *Who has access*: **Anyone** (agar mahasiswa & pihak luar bisa membuka). Jika kebijakan Workspace kampus tidak mengizinkan pilihan ini, pilih *Anyone within Universitas Esa Unggul*. Dengan pilihan itu, pihak luar tidak bisa mengakses.
    - Klik **Deploy**, lalu salin **Web app URL**. Tautan inilah yang dibagikan ke pengguna (bisa dipendekkan, mis. `s.id/agenda-warek`).
-8. (Opsional) Jalankan fungsi **`pasangPengingat`** sekali. Sistem akan mengirim email **ringkasan agenda harian ke WR** setiap pukul 06.00 WIB dan **pengingat H-1 ke pemohon**.
+8. (Disarankan) Jalankan fungsi **`pasangPengingat`** sekali. Sistem akan mengirim email **ringkasan pagi ke WR** setiap pukul 06.00 WIB, berisi agenda hari ini, **tugas & tindak lanjut yang terlambat/jatuh tempo/masuk jadwal pengingat**, dan berkas yang menunggu TTD. Sistem juga mengirim **pengingat H-1 ke pemohon**.
 9. Masuk sebagai admin (email akun pemasang + kata sandi dari Script Property `SANDI_AWAL`), lalu segera **ganti kata sandi** di *Profil Saya*. Lakukan hal yang sama untuk akun WR.
 10. Di *Profil Saya*, admin mengisi **nama lengkap** dan **nama sapaan** (mis. *Bu Sari*). Setiap kali masuk, sistem menyapa sesuai nama tersebut.
 
@@ -255,6 +255,29 @@ Notulen juga dapat ditulis atau diubah kapan saja dari detail agenda (bagian *No
 **Melihat secara utuh.** Kartu setiap topik di menu *Rapat & Notulen* menunjukkan jumlah pertemuan (bulatan 1–2–3: hijau = selesai dengan notulen, garis putus-putus = terjadwal), jadwal berikutnya, keputusan terakhir, tindak lanjut terbuka, dan tanda *Notulen belum diisi*. Klik kartu untuk membuka **rangkaian rapat**: linimasa semua pertemuan lengkap dengan poin penting, keputusan, tindak lanjut, dan berkas. Rangkaian dapat **dicetak** sebagai notulen atau **disalin** sebagai ringkasan teks. Di Daftar Agenda, rapat lanjutan bertanda *Lanjutan ke-n* dan rapat bernotulen bertanda *Notulen*.
 
 Notulen hanya dapat dilihat admin dan Wakil Rektor.
+
+## Tugas & Tindak Lanjut (pengingat)
+
+Menu **Tugas & Tindak Lanjut** mengumpulkan semua hal yang harus diselesaikan dalam satu daftar:
+
+| Sumber | Cara menambah |
+|---|---|
+| **Follow-up agenda** | Buka detail agenda → bagian *Tindak lanjut agenda* → **Tambah Tindak Lanjut** |
+| **Hasil diskusi** | Tombol **Tugas Baru** → jenis *Hasil diskusi*; tulis ringkasan diskusi di *Catatan* |
+| **Dari notulen** | Otomatis: setiap butir *tindak lanjut* di notulen rapat langsung masuk daftar |
+| **Tugas lain** | Kolom *Tambah tugas cepat* di atas daftar (cukup judul + tenggat) |
+
+- Setiap tugas memiliki **tenggat** (tanggal dan jam opsional), **PIC**, **prioritas**, tautan ke agenda, dan jadwal **pengingat**: hari H, H-1, H-2, H-3, atau H-7.
+- Daftar dikelompokkan menjadi **Terlambat, Hari ini, Besok, 7 hari ke depan, Nanti, Tanpa tenggat**. Tersedia tab, pencarian, saringan sumber/PIC, dan tombol **Salin Daftar** untuk ditempel ke WhatsApp atau email.
+- Centang kotak untuk menandai selesai. Nama orang yang menyelesaikan dan waktunya akan tercatat. Mencentang butir dari notulen juga memperbarui notulennya.
+
+**Pengingat muncul di:**
+1. **Beranda**: kartu *Tugas & Tindak Lanjut* menampilkan tugas terlambat, jatuh tempo, dan yang sudah masuk jadwal pengingat, dan kalimat ringkasan hero menyebut jumlahnya.
+2. **Menu samping**: angka di menu = tugas terlambat + jatuh tempo hari ini.
+3. **Lonceng notifikasi** dan **pesan pengingat** saat masuk.
+4. **Email ringkasan pagi 06.00 WIB** ke WR (Mode Server, setelah `pasangPengingat` dijalankan).
+
+Tugas hanya terlihat oleh admin dan WR, tidak pernah dikirim ke akun pemohon. Pada instalasi lama, sheet `tasks` dibuat otomatis saat tugas pertama disimpan.
 
 ## Dokumentasi, Google Drive & Berita Website (AI pakar branding)
 
