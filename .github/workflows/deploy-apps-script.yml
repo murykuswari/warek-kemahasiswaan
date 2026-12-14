@@ -29,7 +29,7 @@ jobs:
       CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
       # ID proyek & deployment Web App (bukan rahasia; bisa ditimpa lewat variabel repo)
       SCRIPT_ID: ${{ vars.SCRIPT_ID || '1jFZcAFATzFeOp2qOYDjSTrZc6JAnD1BEt1JzKy1nyOkLuW49AWczcQot' }}
-      DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID || 'AKfycbx4Vi48Ph4xaNLH7UmDaHSJUghEaZZRlUl-uKP-XrnEIpamB0qZAFRiZ_jqKKg5cPi5' }}
+      DEPLOYMENT_ID: ${{ vars.DEPLOYMENT_ID || 'AKfycbyfZal4QobEgpK-HaNmw_fKuR1mMxqXWg8LJXLjMhSY_65GZ-ng2cZPqkwEdBRens3U' }}
     steps:
       - name: Periksa konfigurasi
         id: cek
