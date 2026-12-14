@@ -22,11 +22,12 @@
 
 // ======================= KONFIGURASI =======================
 const KONFIG = {
-  // Akun admin rektorat pertama (biasanya akun yang memasang skrip ini)
-  ADMIN_EMAIL: '',                     // kosongkan = pakai email akun pemasang
+  // Akun admin utama. Wakil Rektor (WAREK_EMAIL) otomatis juga admin utama.
+  // Admin rektorat lain ditambahkan lewat menu Pengguna (tambah manual, atau ubah peran akun yang mendaftar).
+  ADMIN_EMAIL: 'mury@esaunggul.ac.id',
   ADMIN_NAMA: 'Sekretariat Wakil Rektor',
   // Akun Wakil Rektor Bidang Kemahasiswaan
-  WAREK_EMAIL: 'warek.kemahasiswaan@esaunggul.ac.id',
+  WAREK_EMAIL: 'mury@esaunggul.ac.id',
   WAREK_NAMA: 'Dr. Mury Kuswari',
   WAREK_SAPAAN: 'Pak Dr. Mury Kuswari',            // sapaan di beranda setelah login
   WAREK_NAMA_TTD: 'Dr. Mury Kuswari, S.Pd., M.Si',  // nama & gelar pada tanda tangan elektronik
@@ -36,6 +37,9 @@ const KONFIG = {
   // Kata sandi awal akun admin & WR TIDAK ditulis di sini (repositori bisa publik).
   // Isi di Project Settings ▸ Script Properties: SANDI_AWAL = <minimal 10 karakter>.
   // WAJIB diganti di Profil Saya setelah login pertama.
+  // Sinkron dari Google Calendar ke agenda dashboard (fungsi sinkronKalender, otomatis tiap 15 menit)
+  SINKRON_HARI_LALU: 7,
+  SINKRON_HARI_DEPAN: 120,
   // Kalender tujuan. Kosongkan = kalender utama akun pemasang.
   // Bisa diisi ID kalender bersama, mis. 'xxxx@group.calendar.google.com'
   CALENDAR_ID: '',
@@ -121,7 +125,8 @@ function setup() {
   const users = readAll_('users');
   const adminEmail = (KONFIG.ADMIN_EMAIL || Session.getEffectiveUser().getEmail() || '').toLowerCase();
   const created = [];
-  if (!users.some(function (u) { return u.role === 'admin'; })) {
+  const warekSama = KONFIG.WAREK_EMAIL && adminEmail === KONFIG.WAREK_EMAIL.toLowerCase();   // WR merangkap admin utama
+  if (!warekSama && !users.some(function (u) { return u.role === 'admin'; })) {
     upsert_('users', newUser_({ role: 'admin', name: KONFIG.ADMIN_NAMA, email: adminEmail, unit: 'Biro Rektorat', jabatan: 'Admin Rektorat' }));
     created.push('ADMIN  : ' + adminEmail);
   }
@@ -232,6 +237,8 @@ function me_(token) {
   return u;
 }
 const isStaff_ = function (u) { return STAFF.indexOf(u.role) >= 0; };
+// Admin utama: admin rektorat dan Wakil Rektor (mengelola pengguna & pengaturan)
+const isUtama_ = function (u) { return u.role === 'admin' || u.role === 'warek'; };
 
 /* -------------------------------------------------------------- API publik */
 function apiLogin(email, passHash) {
@@ -301,11 +308,11 @@ function apiSave(token, col, item) {
 
   if (isStaff_(u)) {
     if (col === 'users') {
-      if (u.role !== 'admin' && item.id !== u.id) throw new Error('Hanya admin yang dapat mengubah data pengguna lain.');
+      if (!isUtama_(u) && item.id !== u.id) throw new Error('Hanya admin yang dapat mengubah data pengguna lain.');
       merged = Object.assign({}, existing || {}, item);
       merged.passHash = existing ? existing.passHash : '';
       if (item.id === u.id) merged.role = u.role;               // tidak bisa mengubah peran sendiri
-      if (u.role !== 'admin' && existing) merged.role = existing.role;
+      if (!isUtama_(u) && existing) merged.role = existing.role;
       const email = String(merged.email || '').toLowerCase();
       if (!emailOk_(email)) throw new Error('Email tidak valid.');
       if (readAll_('users').some(function (x) { return x.id !== merged.id && String(x.email).toLowerCase() === email; })) throw new Error('Email sudah dipakai akun lain.');
@@ -343,7 +350,8 @@ function apiDelete(token, col, id) {
   const u = me_(token);
   if (!isStaff_(u)) throw new Error('Akses ditolak.');
   if (COLLECTIONS.indexOf(col) < 0) throw new Error('Koleksi tidak dikenal.');
-  if (col === 'users' && u.role !== 'admin') throw new Error('Akses ditolak.');
+  if (col === 'users' && !isUtama_(u)) throw new Error('Akses ditolak.');
+  if (col === 'users' && id === u.id) throw new Error('Tidak dapat menghapus akun sendiri.');
   if (col === 'signatures') throw new Error('Tanda tangan elektronik tidak dapat dihapus, hanya dapat dicabut.');
   delete_(col, id);
   return true;
@@ -351,7 +359,7 @@ function apiDelete(token, col, id) {
 
 function apiSetPassword(token, userId, passHash) {
   const u = me_(token);
-  if (userId !== u.id && u.role !== 'admin') throw new Error('Akses ditolak.');
+  if (userId !== u.id && !isUtama_(u)) throw new Error('Akses ditolak.');
   const target = findById_('users', userId);
   if (!target) throw new Error('Pengguna tidak ditemukan.');
   if (!passHash || String(passHash).length < 20) throw new Error('Kata sandi tidak valid.');
@@ -449,7 +457,7 @@ function apiSaveSettings(token, obj) {
   Object.keys(obj || {}).forEach(function (k) {
     if (k === 'id' || k === 'appUrl' || k === 'aiReady' || k === 'dcmFolderUrl') return;   // nilai turunan server
     if (k === 'tteDelegate') { if (u.role === 'warek') cur[k] = obj[k] !== false; return; }   // hanya WR yang memberi/mencabut mandat TTE
-    if (u.role !== 'admin' && k.indexOf('seen_') !== 0) return;   // WR hanya menyimpan status baca notifikasi
+    if (!isUtama_(u) && k.indexOf('seen_') !== 0) return;
     cur[k] = obj[k];
   });
   return saveSettings_(cur);
@@ -759,6 +767,8 @@ function upsertEvent_(c) {
   if (isNaN(start) || isNaN(end)) throw new Error('Waktu acara tidak valid.');
   const guests = (c.guests || []).filter(emailOk_);
   let ev = c.eventId ? cal.getEventById(c.eventId) : null;
+  // Undangan dari pihak lain (bukan milik WR): cukup jawab "Hadir", jangan buat acara ganda
+  if (ev && !ev.isOwnedByMe()) { try { ev.setMyStatus(CalendarApp.GuestStatus.YES); } catch (e) {} return ev.getId(); }
   if (ev) {
     ev.setTitle(c.title); ev.setTime(start, end); ev.setLocation(c.location || ''); ev.setDescription(c.description || '');
     const existing = ev.getGuestList().map(function (g) { return g.getEmail().toLowerCase(); });
@@ -768,6 +778,195 @@ function upsertEvent_(c) {
   }
   try { ev.addPopupReminder(60); ev.addEmailReminder(24 * 60); } catch (e) {}
   return ev.getId();
+}
+
+/* ------------------------------------- Sinkron Google Calendar → agenda */
+/** Dipanggil otomatis tiap 15 menit (dipasang oleh aktifkanSistem). Boleh dijalankan manual. */
+function sinkronKalender() {
+  const cache = CacheService.getScriptCache();
+  if (cache.get('sinkron_kal')) return { baru: 0, diubah: 0, batal: 0, undangan: 0, dilewati: true };
+  cache.put('sinkron_kal', '1', 300);
+  try {
+    const h = sinkronKalender_();
+    Logger.log('Sinkron kalender: ' + h.baru + ' agenda baru, ' + h.diubah + ' diperbarui, ' + h.batal + ' dibatalkan, ' + h.undangan + ' undangan perlu validasi.');
+    return h;
+  } finally { cache.remove('sinkron_kal'); }
+}
+function sinkronKalender_() {
+  const cal = calendar_();
+  const G = CalendarApp.GuestStatus;
+  const sekarang = new Date();
+  const mulai = new Date(sekarang.getTime() - KONFIG.SINKRON_HARI_LALU * 864e5);
+  const akhir = new Date(sekarang.getTime() + KONFIG.SINKRON_HARI_DEPAN * 864e5);
+  const events = cal.getEvents(mulai, akhir);
+  const now = sekarang.toISOString();
+  const agenda = readAll_('agenda'), inbox = readAll_('inbox');
+  const byKey = {}, byId = {}, inbCal = {};
+  agenda.forEach(function (a) { if (a.calendarKey) byKey[a.calendarKey] = a; if (a.calendarEventId) byId[a.calendarEventId] = a; });
+  inbox.forEach(function (m) { if (m.calendarEventId) inbCal[m.calendarEventId] = m; });
+  const hasil = { baru: 0, diubah: 0, batal: 0, undangan: 0 };
+  const dilihat = {}, baruAgenda = [], baruInbox = [];
+
+  events.forEach(function (ev) {
+    try {
+      if (ev.isAllDayEvent()) return;                       // libur, ulang tahun, dsb.
+      const id = ev.getId(), rec = ev.isRecurringEvent();
+      const tgl = Utilities.formatDate(ev.getStartTime(), TZ, 'yyyy-MM-dd');
+      const key = 'cal_' + id + (rec ? '_' + tgl : '');
+      dilihat[key] = true;
+      const ada = byKey[key] || (!rec ? byId[id] : null);
+      if (ada && ada.source !== 'kalender') return;         // dibuat dari dashboard / hasil validasi undangan
+      let status = null; try { status = ev.getMyStatus(); } catch (e) {}
+      const d = kalenderKeAgenda_(ev, tgl);
+
+      if (status === G.INVITED) {                           // belum dijawab → masuk "Perlu Validasi"
+        if (ada || inbCal[id] || ev.getEndTime() < sekarang) return;
+        const it = {
+          id: 'inb_cal_' + String(id).replace(/[^A-Za-z0-9]/g, '').slice(0, 60), messageId: '', threadId: '',
+          from: d.penyelenggara, fromName: d.penyelenggara || 'Google Calendar', subject: d.title,
+          receivedAt: (ev.getDateCreated() || sekarang).toISOString(), body: d.description.slice(0, 3000), kind: 'undangan',
+          detected: { title: d.title, date: d.date, start: d.start, end: d.end, location: d.location, link: d.link, category: d.category },
+          source: 'kalender', confidence: 'tinggi', attachments: [], status: 'baru', calendarEventId: id, createdAt: now, updatedAt: now
+        };
+        baruInbox.push(it); inbCal[id] = it; hasil.undangan++;
+        return;
+      }
+      if (status === G.NO) {                                // ditolak di Google Calendar
+        if (ada && ada.status === 'terjadwal') { ada.status = 'dibatalkan'; ada.cancelNote = 'Ditolak di Google Calendar'; ada.updatedAt = now; upsert_('agenda', ada); hasil.batal++; }
+        return;
+      }
+      delete d.penyelenggara;
+      if (ada) {
+        const beda = ['title', 'date', 'start', 'end', 'location', 'link'].some(function (k) { return String(ada[k] || '') !== String(d[k] || ''); });
+        if (beda) {
+          ['title', 'date', 'start', 'end', 'location', 'link', 'mode'].forEach(function (k) { ada[k] = d[k]; });
+          if (ada.status === 'dibatalkan' && ada.cancelNote) { ada.status = 'terjadwal'; delete ada.cancelNote; }
+          ada.updatedAt = now; upsert_('agenda', ada); hasil.diubah++;
+        }
+        return;
+      }
+      const a = Object.assign({
+        id: 'agd_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12), status: 'terjadwal', priority: 'normal', prep: [],
+        pic: 'Wakil Rektor', source: 'kalender', calendarKey: key, createdAt: now, updatedAt: now
+      }, d, rec ? { calendarSeriesId: id } : { calendarEventId: id });
+      // undangan yang sudah dijawab "Hadir" langsung di Google Calendar → tandai sudah divalidasi
+      const m = inbCal[id];
+      if (m && m.status === 'baru') { a.source = 'email'; a.inboxId = m.id; m.status = 'diterima'; m.agendaId = a.id; m.decidedBy = 'Google Calendar'; m.decidedAt = now; m.updatedAt = now; if (m.createdAt !== now) upsert_('inbox', m); }
+      baruAgenda.push(a); hasil.baru++;
+    } catch (e) { console.error('Sinkron kalender: gagal membaca acara — ' + e); }
+  });
+
+  // Acara yang dihapus dari Google Calendar → agenda dibatalkan
+  const hariIni = todayStr_(), batasAkhir = Utilities.formatDate(akhir, TZ, 'yyyy-MM-dd');
+  agenda.forEach(function (a) {
+    if (a.source !== 'kalender' || a.status !== 'terjadwal' || !a.calendarKey || dilihat[a.calendarKey]) return;
+    if (a.date < hariIni || a.date > batasAkhir) return;
+    a.status = 'dibatalkan'; a.cancelNote = 'Dihapus dari Google Calendar'; a.updatedAt = now; upsert_('agenda', a); hasil.batal++;
+  });
+  tambahBanyak_('agenda', baruAgenda);
+  tambahBanyak_('inbox', baruInbox);
+  return hasil;
+}
+function tambahBanyak_(col, items) {
+  if (!items.length) return;
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = sheet_(col), t = new Date();
+    sh.getRange(sh.getLastRow() + 1, 1, items.length, 3).setValues(items.map(function (it) { return [it.id, JSON.stringify(it).slice(0, 49000), t]; }));
+  } finally { lock.releaseLock(); }
+}
+function kalenderKeAgenda_(ev, tgl) {
+  const jam = function (d) { return Utilities.formatDate(d, TZ, 'HH:mm'); };
+  const st = ev.getStartTime(), en = ev.getEndTime();
+  const lok = String(ev.getLocation() || '').trim();
+  const desk = String(ev.getDescription() || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\n{3,}/g, '\n\n').trim();
+  const cocok = /https?:\/\/[^\s<>"']*(meet\.google\.com|zoom\.us|teams\.microsoft\.com|teams\.live\.com|webex\.com)[^\s<>"']*/i.exec(lok + '\n' + desk);
+  const link = cocok ? cocok[0] : '';
+  const lokasiUrl = /^https?:/i.test(lok);
+  let tamu = []; try { tamu = ev.getGuestList().map(function (g) { return g.getName() || g.getEmail(); }); } catch (e) {}
+  let peny = ''; try { peny = String((ev.getCreators() || [])[0] || ''); } catch (e) {}
+  const judul = String(ev.getTitle() || '(tanpa judul)').slice(0, 250);
+  return {
+    title: judul, category: kategoriKalender_(judul + ' ' + desk), date: tgl, start: jam(st),
+    end: Utilities.formatDate(en, TZ, 'yyyy-MM-dd') === tgl ? jam(en) : '23:59',
+    mode: link ? (lok && !lokasiUrl ? 'Hybrid' : 'Daring') : 'Luring',
+    location: (lokasiUrl ? '' : lok.slice(0, 300)) || (link ? 'Daring' : ''), link: link,
+    attendees: tamu.slice(0, 30).join(', '), description: desk.slice(0, 1500), penyelenggara: peny
+  };
+}
+function kategoriKalender_(teks) {
+  const t = String(teks || '').toLowerCase();
+  if (/rapat pimpinan|rapim/.test(t)) return 'rapim';
+  if (/audiensi|silaturahmi|kunjungan|courtesy/.test(t)) return 'audiensi';
+  if (/bimbingan|konsultasi|mentoring/.test(t)) return 'bimbingan';
+  if (/narasumber|sambutan|seminar|webinar|workshop|pelantikan|wisuda|lomba|festival|upacara|pembukaan|undangan/.test(t)) return 'undangan';
+  if (/rapat|meeting|koordinasi|pertemuan|diskusi/.test(t)) return 'rapat';
+  return 'lainnya';
+}
+
+/** Tombol "Periksa email & kalender sekarang" di dashboard. */
+function apiSinkronSekarang(token) {
+  const u = me_(token);
+  if (!isUtama_(u)) throw new Error('Akses ditolak.');
+  const out = { kalender: null, email: null, catatan: [] };
+  try { out.kalender = sinkronKalender(); } catch (e) { out.catatan.push('Kalender: ' + e.message); }
+  try { if (typeof pindaiEmailUndangan === 'function') out.email = pindaiEmailUndangan().length; else out.catatan.push('Pemindai email belum terpasang.'); }
+  catch (e) { out.catatan.push('Email: ' + e.message); }
+  return out;
+}
+
+/* ---------------------------------------------- Aktifkan sistem (sekali) */
+/**
+ * JALANKAN SEKALI dari editor Apps Script (pilih fungsi ini ▸ Run ▸ izinkan akses).
+ *  1. Akun mury@esaunggul.ac.id menjadi Wakil Rektor sekaligus admin utama (sandi tetap).
+ *  2. Pasang jadwal otomatis: pindai email undangan (5 menit), sinkron kalender (15 menit),
+ *     ringkasan agenda harian (06.00 WIB).
+ *  3. Jalankan sinkron kalender dan pindai email 30 hari terakhir sekarang juga.
+ * Aman dijalankan ulang.
+ */
+function aktifkanSistem() {
+  migrasiAkunUtama_();
+  const pasang = function (fn, buat) {
+    ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === fn) ScriptApp.deleteTrigger(t); });
+    buat(ScriptApp.newTrigger(fn).timeBased());
+  };
+  pasang('sinkronKalender', function (b) { b.everyMinutes(15).create(); });
+  pasang('kirimPengingatHarian', function (b) { b.everyDays(1).atHour(6).inTimezone(TZ).create(); });
+  const adaPemindai = typeof pindaiEmailUndangan === 'function';
+  if (adaPemindai) pasang('pindaiEmailUndangan', function (b) { b.everyMinutes(5).create(); });
+  Logger.log('Jadwal otomatis terpasang: sinkron kalender (15 menit), pengingat harian (06.00)' + (adaPemindai ? ', pindai email (5 menit).' : '. PERINGATAN: file "Pemindai email" tidak ditemukan.'));
+  try { sinkronKalender(); } catch (e) { Logger.log('Sinkron kalender gagal: ' + e.message); }
+  if (adaPemindai) {
+    try { const n = pe_jalankan_(false, 30, 100); Logger.log('Pindai email 30 hari terakhir: ' + n.length + ' undangan/permintaan TTD masuk ke "Perlu Validasi".'); }
+    catch (e) { Logger.log('Pindai email gagal: ' + e.message); }
+  }
+  Logger.log('SELESAI. Buka dashboard dan masuk dengan ' + KONFIG.WAREK_EMAIL + '.');
+}
+function migrasiAkunUtama_() {
+  const email = String(KONFIG.WAREK_EMAIL || '').trim().toLowerCase();
+  if (!emailOk_(email)) throw new Error('Isi KONFIG.WAREK_EMAIL.');
+  const users = readAll_('users');
+  const sama = users.filter(function (u) { return String(u.email).toLowerCase() === email; });
+  let wr = users.filter(function (u) { return u.role === 'warek'; })[0];
+  const profil = { unit: 'Rektorat Universitas Esa Unggul', jabatan: 'Wakil Rektor Bidang Kemahasiswaan' };
+  if (!wr) {
+    wr = sama[0];
+    if (wr) Object.assign(wr, profil, { role: 'warek', name: KONFIG.WAREK_NAMA, greet: KONFIG.WAREK_SAPAAN, signName: KONFIG.WAREK_NAMA_TTD });
+    else wr = Object.assign({ id: 'usr_' + Utilities.getUuid().slice(0, 12), phone: '', identityNo: '', createdAt: new Date().toISOString(), passHash: '' },
+      profil, { role: 'warek', email: email, name: KONFIG.WAREK_NAMA, greet: KONFIG.WAREK_SAPAAN, signName: KONFIG.WAREK_NAMA_TTD });
+  } else if (String(wr.email).toLowerCase() !== email) {
+    const lama = wr.email;
+    const lain = sama.filter(function (u) { return u.id !== wr.id; })[0];
+    wr.email = email;
+    wr.passHash = lain ? lain.passHash : '';               // sandi terikat ke email: pakai sandi akun mury@ yang sudah ada
+    Logger.log('Akun Wakil Rektor dipindah dari ' + lama + ' ke ' + email + '.');
+  }
+  sama.forEach(function (u) { if (u.id !== wr.id) { delete_('users', u.id); Logger.log('Akun ganda "' + u.name + '" (' + email + ') digabung ke akun Wakil Rektor.'); } });
+  wr.active = true; wr.updatedAt = new Date().toISOString();
+  upsert_('users', wr);
+  const st = readSettings_(); st.warekEmail = email; if (!st.warekName) st.warekName = KONFIG.WAREK_NAMA; saveSettings_(st);
+  Logger.log(email + ' sekarang Wakil Rektor sekaligus admin utama.' + (wr.passHash ? ' Kata sandi tetap seperti sebelumnya.' : ' Atur kata sandi lewat "Lupa kata sandi?" di halaman masuk.'));
 }
 
 /* ------------------------------------------- Pengingat harian (opsional) */

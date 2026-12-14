@@ -69,7 +69,10 @@ const PE_BULAN = {
 
 /** Dijalankan otomatis setiap 5 menit oleh pasangPemindaiEmail(). */
 function pindaiEmailUndangan() {
-  return pe_jalankan_(false);
+  const cache = CacheService.getScriptCache();
+  if (cache.get('pindai_email')) return [];          // putaran lain sedang berjalan
+  cache.put('pindai_email', '1', 300);
+  try { return pe_jalankan_(false); } finally { cache.remove('pindai_email'); }
 }
 
 /** Uji coba: tampilkan hasil baca di Log tanpa menyimpan atau memberi label. */
@@ -99,17 +102,18 @@ function hapusPemindaiEmail() {
 }
 
 /* ------------------------------------------------------------- Inti */
-function pe_jalankan_(ujiCoba) {
+function pe_jalankan_(ujiCoba, hari, maks) {
   const ss = pe_db_();
   const sh = pe_sheet_(ss);
   const sudah = pe_idTersimpan_(sh);
+  const uidInbox = pe_uidInbox_(sh);
   const uidAgenda = pe_uidAgenda_(ss);
   const saya = String(Session.getEffectiveUser().getEmail() || '').toLowerCase();
   const label = ujiCoba ? null : pe_label_();
   const kunci = PE.KATA_KUNCI.map(function (k) { return k.indexOf(' ') >= 0 ? '"' + k + '"' : k; }).join(' OR ');
-  const q = 'in:inbox newer_than:' + PE.HARI_KE_BELAKANG + 'd -label:"' + PE.LABEL + '" -from:me {' + kunci + ' filename:ics}';
+  const q = 'in:inbox newer_than:' + (hari || PE.HARI_KE_BELAKANG) + 'd -label:"' + PE.LABEL + '" -from:me {' + kunci + ' filename:ics}';
   if (!ujiCoba) pe_kirimBalasan_(sh);
-  const threads = GmailApp.search(q, 0, PE.MAKS_PERCAKAPAN);
+  const threads = GmailApp.search(q, 0, maks || PE.MAKS_PERCAKAPAN);
   const hasil = [];
 
   threads.forEach(function (th) {
@@ -120,7 +124,9 @@ function pe_jalankan_(ujiCoba) {
       const id = 'inb_' + m.getId();
       if (sudah[id]) { if (label) th.addLabel(label); return; }
       const item = pe_baca_(m, th, uidAgenda);
+      if (item && item.calendarEventId && uidInbox[item.calendarEventId]) { if (label) th.addLabel(label); return; }   // sudah masuk dari Google Calendar
       if (item) {
+        if (item.calendarEventId) uidInbox[item.calendarEventId] = true;
         hasil.push(item);
         if (!ujiCoba) {
           if (PE.SIMPAN_LAMPIRAN) item.attachments = pe_lampiran_(m, item.kind === 'ttd' ? 10 : 3);
@@ -168,7 +174,8 @@ function pe_baca_(m, th, uidAgenda) {
     from: from, fromName: fromName, subject: subject.slice(0, 250),
     receivedAt: m.getDate().toISOString(), body: body.slice(0, 3000),
     kind: ttd ? 'ttd' : 'undangan', detected: det.detected, source: det.source, confidence: det.confidence,
-    attachments: [], status: 'baru', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    attachments: [], status: 'baru', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    calendarEventId: ev && ev.uid ? ev.uid : ''
   };
 }
 
@@ -405,11 +412,18 @@ function pe_idTersimpan_(sh) {
   if (last >= 2) sh.getRange(2, 1, last - 1, 1).getValues().forEach(function (r) { if (r[0]) out[r[0]] = true; });
   return out;
 }
+function pe_uidInbox_(sh) {
+  const out = {}; const last = sh.getLastRow(); if (last < 2) return out;
+  sh.getRange(2, 2, last - 1, 1).getValues().forEach(function (r) {
+    try { const m = JSON.parse(r[0]); if (m && m.calendarEventId) out[m.calendarEventId] = true; } catch (e) { /* abaikan */ }
+  });
+  return out;
+}
 function pe_uidAgenda_(ss) {
   const out = {}; const sh = ss.getSheetByName('agenda'); if (!sh) return out;
   const last = sh.getLastRow(); if (last < 2) return out;
   sh.getRange(2, 2, last - 1, 1).getValues().forEach(function (r) {
-    try { const a = JSON.parse(r[0]); if (a && a.calendarEventId) out[a.calendarEventId] = true; } catch (e) { /* abaikan */ }
+    try { const a = JSON.parse(r[0]); if (a && a.calendarEventId) out[a.calendarEventId] = true; if (a && a.calendarSeriesId) out[a.calendarSeriesId] = true; } catch (e) { /* abaikan */ }
   });
   return out;
 }

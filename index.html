@@ -698,6 +698,11 @@ const Api = {
     if (SERVER) await gs('apiSetPassword', DB.token, userId, h);
     else { const u = S().users.find(u => u.id === userId); u.passHash = h; persistLocal(); }
   },
+  async sinkronSekarang(){
+    if (!SERVER) return {kalender:null, email:null};
+    try { const r = await gs('apiSinkronSekarang', DB.token); await Api.reload(); return r; }
+    catch(e){ if (/not found|apiSinkronSekarang/i.test(errMsg(e))) throw new Error('Fitur ini belum aktif di server. Perbarui Code.gs di Apps Script.'); throw e; }
+  },
   async gantiSandi(oldPass, newPass){
     const oh = await passHash(me().email, oldPass), nh = await passHash(me().email, newPass);
     if (SERVER){
@@ -926,6 +931,7 @@ const me = () => DB.me;
 const isStaff = () => me() && ['admin','warek'].includes(me().role);
 const isAdmin = () => me() && me().role === 'admin';
 const isWarek = () => me() && me().role === 'warek';
+const isUtama = () => isAdmin() || isWarek();
 const NAV = {
   staff:[
     {sec:'Utama'},
@@ -971,10 +977,10 @@ function render(){
   const root = $('#root');
   if (st.vpage) { root.innerHTML = viewVerify(); return; }
   if (!me()) { root.innerHTML = viewLogin(); return; }
-  const allowed = (isStaff() ? NAV.staff : NAV.applicant).filter(n => n.id && (!n.admin || isAdmin())).map(n => n.id);
+  const allowed = (isStaff() ? NAV.staff : NAV.applicant).filter(n => n.id && (!n.admin || isUtama())).map(n => n.id);
   if (!allowed.includes(st.route)) st.route = 'home';
   const u = me();
-  const nav = (isStaff() ? NAV.staff : NAV.applicant).filter(n => !n.admin || isAdmin()).map(n => {
+  const nav = (isStaff() ? NAV.staff : NAV.applicant).filter(n => !n.admin || isUtama()).map(n => {
     if (n.sec) return `<div class="nav-label">${n.sec}</div>`;
     const c = n.count ? n.count() : 0;
     return `<a class="${st.route===n.id?'on':''}" onclick="go('${n.id}')">${ic(n.icon)}<span>${n.label}</span>${c?`<span class="badge tone-orange">${c}</span>`:''}</a>`;
@@ -1015,7 +1021,7 @@ function myNotifs(){
   if (isStaff()){
     // notifikasi sistem untuk staf dihitung dari data
     const out = [];
-    S().requests.filter(r => r.status==='menunggu' && isAdmin()).forEach(r => out.push({id:'s'+r.id, text:`Pengajuan baru dari ${r.applicant.name}: "${r.title}"`, at:r.createdAt, ref:r.id, kind:'req'}));
+    S().requests.filter(r => r.status==='menunggu' && isUtama()).forEach(r => out.push({id:'s'+r.id, text:`Pengajuan baru dari ${r.applicant.name}: "${r.title}"`, at:r.createdAt, ref:r.id, kind:'req'}));
     S().requests.filter(r => r.status==='pertimbangan').forEach(r => out.push({id:'p'+r.id, text:`Menunggu keputusan Wakil Rektor: "${r.title}"`, at:r.updatedAt||r.createdAt, ref:r.id, kind:'req'}));
     S().inbox.filter(m => m.status==='baru').forEach(m => out.push({id:'m'+m.id, text:`${m.kind==='ttd'?'Permintaan TTD':'Undangan'} via email dari ${m.fromName||m.from}: "${m.subject}"`, at:m.receivedAt, ref:m.id, kind:'inbox'}));
     S().documents.filter(d => d.status==='menunggu' && d.deadline && d.deadline <= todayS()).forEach(d => out.push({id:'d'+d.id, text:`Berkas jatuh tempo: ${d.title}`, at:d.createdAt, ref:d.id, kind:'doc'}));
@@ -1244,7 +1250,7 @@ function homeStaff(){
     : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) perlu ditindaklanjuti.` : ''}${tLine}`;
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
-    <div class="acts">${isAdmin()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
+    <div class="acts">${isUtama()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
   <div class="grid g-4" style="margin-bottom:18px">
     ${kpi('cal','blue', todays.length, 'Agenda hari ini', todays.length ? `Berikutnya ${(todays.find(a=>toMin(a.end)>toMin(nowHM()))||todays[todays.length-1]).start} WIB` : 'Tidak ada agenda')}
     ${kpi('list','navy', week.length, 'Agenda minggu ini', `${fmtD(ws,{noDay:true,short:true})} – ${fmtD(we,{noDay:true,short:true})}`)}
@@ -1268,7 +1274,7 @@ function homeStaff(){
         ${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${m.kind==='ttd' ? ic('pen')+'Permintaan TTD · '+(m.attachments||[]).length+' berkas' : ic('cal')+(m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca')}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>
       <div class="card"><div class="card-h"><h3>Berkas Menunggu Tanda Tangan</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('documents')">Lihat</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${docsWait.length ? docsWait.slice(0,5).map(d => `<div class="li clickable" onclick="docDetail('${d.id}')"><div class="kpi" style="padding:0"><div class="ic tone-amber" style="width:34px;height:34px">${ic('file')}</div></div><div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${esc(d.from)}</span><span>${ic('clock')}${d.deadline? (d.deadline<t?'<b style="color:var(--red)">Lewat '+relDay(d.deadline)+'</b>': d.deadline===t?'<b style="color:var(--orange)">Hari ini</b>':relDay(d.deadline)):'Tanpa tenggat'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada berkas tertunda','Semua berkas sudah ditandatangani.')}</div></div>
-      ${isAdmin() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+      ${isUtama() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${undoc.length ? agSorted(undoc).reverse().slice(0,4).map(a => `<div class="li"><div class="grow"><div class="li-title">${esc(a.title)}</div><div class="meta"><span>${relDay(a.date)}</span>${catChip(a.category)}</div></div><button class="btn btn-sm btn-ghost" onclick="dcmForm(null,'${a.id}')">${ic('camera')}Input</button></div>`).join('') : emptyBox('checkc','Semua terdokumentasi','Kegiatan yang sudah selesai telah memiliki dokumentasi.')}</div></div>` : ''}
       <div class="card"><div class="card-h"><h3>Komposisi Kegiatan</h3><span class="sub">${MONTHS[parseD(t).getMonth()]} ${parseD(t).getFullYear()}</span></div><div class="card-b bars">
         ${byCat.map(([k,v]) => `<div class="bi"><span>${CATS[k].label}</span><div class="bt"><span style="width:${v/maxCat*100}%;background:${CATS[k].color}"></span></div><b style="text-align:right">${v}</b></div>`).join('')}</div></div>
@@ -1418,7 +1424,7 @@ function agendaDetail(id){
       <dt>Peserta / pihak</dt><dd>${esc(a.attendees||'-')}</dd>
       <dt>PIC</dt><dd>${esc(a.pic||'-')}</dd>
       <dt>Terlihat oleh pemohon</dt><dd>${esc(a.publicLabel || 'Sudah ada agenda')} <span class="xs muted">(tanpa detail kegiatan)</span></dd>
-      <dt>Sumber</dt><dd>${a.source==='email' ? (() => { const m = S().inbox.find(x=>x.id===a.inboxId); return m ? `Undangan email dari ${esc(m.fromName||m.from)} <a style="cursor:pointer" onclick="inboxDetail('${m.id}')">(lihat email)</a>` : 'Undangan email'; })() : a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
+      <dt>Sumber</dt><dd>${a.source==='email' ? (() => { const m = S().inbox.find(x=>x.id===a.inboxId); return m ? `Undangan email dari ${esc(m.fromName||m.from)} <a style="cursor:pointer" onclick="inboxDetail('${m.id}')">(lihat email)</a>` : 'Undangan email'; })() : a.source==='kalender' ? 'Google Calendar Wakil Rektor (sinkron otomatis)' : a.source==='pengajuan' && r ? `Pengajuan <a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a> oleh ${esc(r.applicant.name)}` : 'Dijadwalkan internal'}</dd>
     </dl></div>
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
     ${canNote(a) && a.status!=='dibatalkan' ? `<div class="sec"><h4>Notulen & catatan rapat</h4>${notesHtml(a,{ctx:'detail'})}${isStaff()?`<div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm ${hasNotes(a)?'btn-ghost':'btn-primary'}" onclick="notesForm('${a.id}')">${ic('edit')}${hasNotes(a)?'Ubah Notulen':'Tulis Notulen / Unggah Catatan'}</button></div>`:''}</div>` : ''}
@@ -1508,7 +1514,7 @@ async function saveAgenda(id){
       Object.assign(a, {seriesId:root.id, seriesTopic:root.seriesTopic, title:root.seriesTopic, parentId:par.id, seq:Math.max(...sl.map(x=>x.seq||1))+1});
     }
     const inb = !id && f.inboxId ? S().inbox.find(m => m.id === f.inboxId) : null;
-    if (inb){ a.source = 'email'; a.inboxId = inb.id; }
+    if (inb){ a.source = 'email'; a.inboxId = inb.id; if (inb.calendarEventId && !a.calendarEventId) a.calendarEventId = inb.calendarEventId; }
     if (SERVER && f.sync){ try { const r = await Api.calendar(a.calendarEventId ? 'update':'create', calPayload(a)); if (r && r.eventId) a.calendarEventId = r.eventId; } catch(e){ toast('Agenda tersimpan, tetapi sinkron Google Calendar gagal: '+errMsg(e),'warn'); } }
     await Api.save('agenda', a);
     if (inb){
@@ -1961,9 +1967,16 @@ VIEWS.inbox = () => {
     : `<div class="alert info">${ic('mail')}<div><b>Mode Demo.</b> Setelah dipasang di Google (lihat PANDUAN, bagian <i>Undangan dari Email</i>), email undangan dan permintaan tanda tangan yang masuk ke <b>${INB_EMAIL}</b> akan muncul di sini otomatis setiap 5 menit. Coba tombol <b>Simulasikan email masuk</b> untuk melihat alurnya.</div></div>`;
   return `${info}
   <div class="tabs">${tabs.map(([k,l]) => `<button class="${cur===k?'on':''}" onclick="st.inbTab='${k}';render()">${l} <span class="n">${k==='semua'?S().inbox.length:S().inbox.filter(m=>m.status===k).length}</span></button>`).join('')}</div>
-  <div class="toolbar"><div class="grow"></div>${SERVER ? '' : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
+  <div class="toolbar"><div class="grow"></div>${SERVER ? (isUtama() ? `<button class="btn btn-ghost" id="bSinkron" onclick="sinkronSekarang()">${ic('mail')}Periksa email &amp; kalender sekarang</button>` : '') : `<button class="btn btn-ghost" onclick="simulateInbox()">${ic('send')}Simulasikan email masuk</button>`}</div>
   <div class="card">${list.length ? list.map(m => inbCard(m)).join('') : emptyBox('mail', cur==='baru' ? 'Tidak ada undangan yang perlu divalidasi' : 'Belum ada data', cur==='baru' ? 'Undangan baru dari email akan muncul di sini.' : 'Belum ada undangan pada kategori ini.')}</div>`;
 };
+async function sinkronSekarang(){
+  await busy('#bSinkron', async () => {
+    const r = await Api.sinkronSekarang(); render();
+    const k = r && r.kalender, e = r && r.email;
+    toast(`Selesai. Kalender: ${k ? (k.baru+' agenda baru, '+k.diubah+' diperbarui, '+k.undangan+' undangan perlu validasi') : 'tidak diperiksa'}. Email: ${e!=null ? e+' undangan baru' : 'tidak diperiksa'}.${r && r.catatan && r.catatan.length ? ' Catatan: '+r.catatan.join('; ') : ''}`, r && r.catatan && r.catatan.length ? 'warn' : undefined);
+  });
+}
 function inbCard(m){
   const x = m.detected || {};
   const conf = m.status==='baru' ? inbConflict(m) : [];
@@ -1993,7 +2006,7 @@ function inboxDetail(id){
   const x = m.detected || {};
   const gm = SERVER && m.threadId ? `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(m.threadId)}` : '';
   modal({drawer:true, title:esc(m.subject), sub:`${esc(m.fromName||m.from)} · ${fmtDT(m.receivedAt)}`, body:`
-    <div class="row wrap" style="margin-bottom:14px">${badge(m.status, m.kind==='ttd'?INB_STAT_TTD:INB_STAT)}<span class="badge tone-gray">Sumber: ${m.source==='ics'?'undangan kalender (.ics)':'isi email'}</span></div>
+    <div class="row wrap" style="margin-bottom:14px">${badge(m.status, m.kind==='ttd'?INB_STAT_TTD:INB_STAT)}<span class="badge tone-gray">Sumber: ${m.source==='ics'?'undangan kalender (.ics)':m.source==='kalender'?'undangan di Google Calendar':'isi email'}</span></div>
     <div class="sec"><h4>Data yang terbaca otomatis</h4><dl class="dl">
       <dt>Kegiatan</dt><dd>${esc(x.title||'-')}</dd>
       <dt>Tanggal</dt><dd>${x.date?fmtD(x.date):'<span style="color:var(--orange)">Belum terbaca — isi manual saat validasi</span>'}</dd>
@@ -2235,8 +2248,8 @@ function docDetail(id){
     <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
     ${tteSection(d)}
     <div class="sec" style="margin-top:18px"><h4>Lampiran</h4>${(d.files||[]).length?filesList(d.files):'<div class="small muted">Berkas fisik / tanpa lampiran digital.</div>'}</div>`,
-    foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isAdmin()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
-      : d.status==='ditandatangani' && isAdmin() ? `<span style="flex:1"></span><button class="btn btn-ghost" onclick="pickedDoc('${d.id}')">${ic('check')}Tandai Sudah Diambil</button>` : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
+    foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isUtama()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
+      : d.status==='ditandatangani' && isUtama() ? `<span style="flex:1"></span><button class="btn btn-ghost" onclick="pickedDoc('${d.id}')">${ic('check')}Tandai Sudah Diambil</button>` : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
 }
 async function signDoc(id){
   const d = S().documents.find(x=>x.id===id); d.status='ditandatangani'; d.signedAt=nowISO(); d.signedBy=me().name; await Api.save('documents', d);
