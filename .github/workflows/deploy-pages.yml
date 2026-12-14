@@ -51,7 +51,11 @@ jobs:
               exit 1
             fi
           else
-            echo "APPS_SCRIPT_URL kosong: domain menampilkan Mode Demo."
+            if grep -qE "^const APPS_SCRIPT_URL = 'https://script\.google\.com/" _site/index.html; then
+              echo "Memakai URL Apps Script yang tertulis di docs/index.html (sistem asli)."
+            else
+              echo "APPS_SCRIPT_URL belum diisi: domain menampilkan Mode Demo."
+            fi
           fi
           ls -la _site _site/demo
 
