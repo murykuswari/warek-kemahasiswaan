@@ -700,7 +700,16 @@ const Api = {
   },
   async gantiSandi(oldPass, newPass){
     const oh = await passHash(me().email, oldPass), nh = await passHash(me().email, newPass);
-    if (SERVER) return gs('apiGantiSandi', DB.token, oh, nh);
+    if (SERVER){
+      try { return await gs('apiGantiSandi', DB.token, oh, nh); }
+      catch(e){
+        if (!/not found|apiGantiSandi/i.test(errMsg(e))) throw e;
+        // Server versi lama: verifikasi sandi lama lewat apiLogin, lalu simpan lewat apiSetPassword
+        if (oh === nh) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
+        try { await gs('apiLogin', me().email, oh); } catch(e2){ throw new Error('Kata sandi lama tidak sesuai.'); }
+        return gs('apiSetPassword', DB.token, me().id, nh);
+      }
+    }
     const u = S().users.find(x => x.id === me().id);
     if (!u || u.passHash !== oh) throw new Error('Kata sandi lama tidak sesuai.');
     if (oh === nh) throw new Error('Kata sandi baru harus berbeda dari yang lama.');
@@ -708,7 +717,10 @@ const Api = {
   },
   async lupaSandi(email){
     email = email.trim().toLowerCase();
-    if (SERVER) return gs('apiLupaSandi', email);
+    if (SERVER){
+      try { return await gs('apiLupaSandi', email); }
+      catch(e){ if (/not found|apiLupaSandi/i.test(errMsg(e))) throw new Error('Fitur lupa kata sandi belum aktif di server. Hubungi admin rektorat untuk mengatur ulang kata sandi.'); throw e; }
+    }
     const kode = String(100000 + Math.floor(Math.random()*900000));
     DB.resetDemo = {email, kode, until: Date.now() + 15*60000};
     toast('Mode Demo: email tidak benar-benar dikirim. Kode verifikasi: ' + kode, 'warn');
