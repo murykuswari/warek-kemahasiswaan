@@ -280,6 +280,8 @@ function apiGetData(token) {
     COLLECTIONS.forEach(function (c) { data[c] = readAll_(c); });
     data.users = data.users.map(strip_);
     data.settings = settings;
+    data.spesimen = {};
+    ['ttd', 'cap', 'paraf'].forEach(function (k) { const r = findById_('settings', 'spesimen_' + k); if (r && r.img) data.spesimen[k] = r.img; });
   } else {
     const today = todayStr_();
     COLLECTIONS.forEach(function (c) { data[c] = []; });
@@ -662,6 +664,7 @@ function apiSignDoc(token, docId, passHash, docNo) {
       signedAt: now, files: files, status: 'valid', createdAt: now, updatedAt: now
     };
     sig.seal = tteSeal_(sig);
+    sig.signType = ['qr', 'ttd', 'ttdcap', 'paraf'].indexOf(d.signType) >= 0 ? d.signType : 'qr';   // jenis tanda tangan (di luar segel)
     Object.assign(d, { status: 'ditandatangani', signedAt: now, signedBy: full.role === 'admin' ? full.name + ' (a.n. ' + sig.signerName + ')' : sig.signerName, tteId: sig.id, tteCode: sig.code, docNo: sig.docNo, updatedAt: now });
   } finally { lock.releaseLock(); }
   upsert_('signatures', sig);
@@ -912,6 +915,17 @@ function kategoriKalender_(teks) {
   if (/narasumber|sambutan|seminar|webinar|workshop|pelantikan|wisuda|lomba|festival|upacara|pembukaan|undangan/.test(t)) return 'undangan';
   if (/rapat|meeting|koordinasi|pertemuan|diskusi/.test(t)) return 'rapat';
   return 'lainnya';
+}
+
+/** Spesimen tanda tangan / cap / paraf Wakil Rektor (gambar PNG kecil). Hanya WR yang dapat mengubah. */
+function apiSimpanSpesimen(token, jenis, img) {
+  const u = me_(token);
+  if (u.role !== 'warek') throw new Error('Hanya Wakil Rektor yang dapat mengubah spesimen tanda tangan.');
+  if (['ttd', 'cap', 'paraf'].indexOf(jenis) < 0) throw new Error('Jenis spesimen tidak dikenal.');
+  img = String(img || '');
+  if (img && !(img.length <= 46000 && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(img))) throw new Error('Gambar spesimen tidak valid atau terlalu besar.');
+  upsert_('settings', { id: 'spesimen_' + jenis, img: img, updatedAt: new Date().toISOString(), by: u.email });
+  return true;
 }
 
 /** Abaikan banyak undangan sekaligus (satu kali tulis ke sheet). */

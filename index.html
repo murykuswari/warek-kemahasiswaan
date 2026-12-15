@@ -370,6 +370,15 @@ textarea.input{min-height:90px;resize:vertical}
 .tte-stamp{display:inline-flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px 14px 10px 10px;background:#fff;max-width:100%}
 .tte-stamp .qr{flex:none;display:block}.tte-stamp .tte-txt{font-size:12px;line-height:1.4;min-width:0}.tte-stamp .k{color:var(--muted,#64748B);font-size:11px}
 .tte-stamp .nm{font-weight:800;font-size:14px;color:#0B2545;margin-top:2px}.tte-stamp .jb{font-size:11.5px}.tte-stamp .cd{font-family:monospace;font-weight:700;color:var(--blue,#0876B9);font-size:11.5px;word-break:break-all}
+.sig-v{display:inline-flex;flex-direction:column;align-items:flex-start;gap:2px;border:1px solid var(--line);border-radius:12px;padding:10px 16px;background:#fff;font-size:12px;line-height:1.4;max-width:100%}
+.sig-v .k{color:#64748B;font-size:11px}.sig-v .nm{font-weight:800;font-size:13.5px;color:#0B2545;text-decoration:underline}.sig-v .cd{font-family:monospace;font-size:10.5px;color:#0876B9}
+.sig-v .img{position:relative;height:84px;min-width:150px;display:flex;align-items:center}.sig-v .img .ttd{max-height:80px;max-width:230px;position:relative;z-index:2}
+.sig-v .img .cap{position:absolute;left:-18px;top:-12px;height:104px;opacity:.88;z-index:1}.sig-v.paraf .img{height:56px;min-width:70px}.sig-v.paraf .img .ttd{max-height:52px;max-width:120px}
+.sig-v .kosong{border:1px dashed #F3B9B9;color:#C93B3B;border-radius:8px;padding:6px 10px;font-size:11px}.sig-v.revoked{opacity:.7;border-color:#F3B9B9}
+.spes{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.spes .it{border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.spes .pv{height:96px;display:flex;align-items:center;justify-content:center;background:repeating-conic-gradient(#F1F4F8 0 25%,#fff 0 50%) 0 0/14px 14px;border-radius:8px;margin:6px 0 8px}.spes .pv img{max-height:90px;max-width:100%}
+.pad{border:1px solid var(--line);border-radius:10px;background:#fff;touch-action:none;width:100%;height:220px;display:block;cursor:crosshair}
+.tbl select.peran{padding:4px 8px;font-size:12.5px;border-radius:8px;min-width:150px}
 .tte-stamp.revoked{opacity:.75;border-color:#F3B9B9}.tte-stamp .rv{display:inline-block;margin-top:4px;padding:1px 8px;border:2px solid #C93B3B;color:#C93B3B;font-weight:800;border-radius:6px;font-size:11px;letter-spacing:.08em}
 .sheet-wrap{background:#EEF2F6;padding:18px;border-radius:12px;overflow:auto}
 .vlink{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;margin-top:12px;background:none;border:0;color:var(--blue,#0876B9);font:inherit;font-size:13px;font-weight:600;cursor:pointer;padding:6px}.vlink svg{width:16px;height:16px}
@@ -494,7 +503,7 @@ const SS_KEY = 'ueu-warek-session-v1';
 /* ---------- Referensi ---------- */
 const ROLES = {
   warek:{label:'Wakil Rektor', tone:'navy'},
-  admin:{label:'Admin Rektorat', tone:'blue'},
+  admin:{label:'Admin Rektorat (Staf Admin)', tone:'blue'},
   dosen:{label:'Dosen', tone:'purple'},
   mahasiswa:{label:'Mahasiswa', tone:'green'},
   eksternal:{label:'Pihak Luar', tone:'orange'}
@@ -529,6 +538,12 @@ const RSTAT = {
 const ASTAT = {terjadwal:{label:'Terjadwal', tone:'blue'}, selesai:{label:'Selesai', tone:'green'}, dibatalkan:{label:'Dibatalkan', tone:'gray'}};
 const DSTAT = {menunggu:{label:'Menunggu TTD', tone:'amber'}, ditandatangani:{label:'Sudah Ditandatangani', tone:'green'}, dikembalikan:{label:'Dikembalikan', tone:'red'}, diambil:{label:'Sudah Diambil', tone:'gray'}};
 const PUBLIC_LABELS = ['Mengajar','Rapat Pimpinan','Meeting Biro','Rapat Koordinasi','Tugas Luar Kampus','Dinas Luar Kota','Menerima Tamu','Kegiatan Kemahasiswaan','Bimbingan Mahasiswa','Ujian / Sidang','Acara Seremonial','Tidak di Kantor'];
+/* Jenis tanda tangan per berkas */
+const SIGN_TYPES = {qr:{label:'Barcode / QR TTE', desc:'Kode QR berlogo Esa Unggul + kode verifikasi'}, ttd:{label:'Tanda tangan saja', desc:'Spesimen tanda tangan Wakil Rektor'}, ttdcap:{label:'Tanda tangan + cap', desc:'Spesimen tanda tangan dengan cap/stempel'}, paraf:{label:'Paraf saja', desc:'Spesimen paraf Wakil Rektor'}};
+const signTypeOf = x => SIGN_TYPES[x && x.signType] ? x.signType : 'qr';
+const spesimen = () => (DB.data && DB.data.spesimen) || {};
+const perluSpesimen = t => t === 'ttd' ? ['ttd'] : t === 'ttdcap' ? ['ttd','cap'] : t === 'paraf' ? ['paraf'] : [];
+const SPES_LABEL = {ttd:'Tanda tangan', cap:'Cap / stempel', paraf:'Paraf'};
 const DOC_TYPES = ['Surat Keputusan (SK)','Sertifikat / Piagam','Proposal Kegiatan','Surat Rekomendasi','Surat Undangan / Balasan','Laporan Kegiatan','Berita Acara','MoU / PKS','Lainnya'];
 
 /* ---------- Ikon ---------- */
@@ -707,6 +722,14 @@ const Api = {
     if (col === 'users' && DB.me && item.id === DB.me.id) DB.me = Object.assign(DB.me, item);
     return item;
   },
+  async simpanSpesimen(jenis, img){
+    if (SERVER) {
+      try { await gs('apiSimpanSpesimen', DB.token, jenis, img); }
+      catch(e){ if (/not found|apiSimpanSpesimen/i.test(errMsg(e))) throw new Error('Fitur spesimen belum aktif di server. Perbarui Code.gs di Apps Script.'); throw e; }
+    }
+    DB.data.spesimen = Object.assign({}, DB.data.spesimen || {}, {[jenis]: img});
+    if (!SERVER) persistLocal();
+  },
   async abaikanBanyak(ids, note){
     const now = nowISO(), by = me().name, set = new Set(ids);
     const tandai = () => S().inbox.forEach(m => { if (set.has(m.id) && m.status === 'baru') Object.assign(m, {status:'diabaikan', note, decidedBy:by, decidedAt:now, updatedAt:now}); });
@@ -798,7 +821,7 @@ const Api = {
     for (const f of (d.files||[])) if (f.url && f.url.startsWith('data:')) files.push({name:f.name, hash: await dataUrlHash(f.url)});
     const now = nowISO();
     const sig = {id:uid('tte'), code:newTteCode(), docId:d.id, docTitle:d.title, docType:d.type, docFrom:d.from, docNo:String(docNo||'').slice(0,80), signerName:warekSignName(), signerTitle:wr.jabatan||'Wakil Rektor Bidang Kemahasiswaan', actorName:u.name, actorRole:u.role, signedAt:now, files, status:'valid', createdAt:now};
-    sig.seal = await demoSeal(sig);
+    sig.seal = await demoSeal(sig); sig.signType = signTypeOf(d);
     S().signatures.push(sig);
     Object.assign(d, {status:'ditandatangani', signedAt:now, signedBy:u.role==='admin' ? `${u.name} (a.n. ${sig.signerName})` : sig.signerName, tteId:sig.id, tteCode:sig.code, docNo:sig.docNo, updatedAt:now});
     persistLocal(); return {doc:d, sig};
@@ -2328,7 +2351,7 @@ VIEWS.documents = () => {
   return `<div class="tabs">${tabs.map(([k,l]) => `<button class="${st.docTab===k?'on':''}" onclick="st.docTab='${k}';render()">${l} <span class="n">${k==='semua'?S().documents.length:S().documents.filter(d=>d.status===k).length}</span></button>`).join('')}</div>
   <div class="toolbar"><span class="small muted">Berkas yang memerlukan tanda tangan / pengesahan Wakil Rektor. Wakil Rektor dapat menandatangani secara elektronik (QR berlogo Esa Unggul).</span><div class="grow"></div><button class="btn btn-ghost" onclick="openVerify('')">${ic('shield')}Cek Keabsahan TTE</button>${canTte() && S().documents.filter(d=>d.status==='menunggu').length>1 ? `<button class="btn btn-ghost" onclick="bulkTte()">${ic('pen')}Tanda Tangani Massal</button>` : ''}${isAdmin()?`<button class="btn btn-primary" onclick="docForm()">${ic('plus')}Tambah Berkas</button>`:''}</div>
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Berkas</th><th>Jenis</th><th>Asal</th><th>Tenggat</th><th>Status</th><th></th></tr></thead><tbody>
-  ${list.map(d => `<tr onclick="docDetail('${d.id}')"><td><div class="t1">${esc(d.title)}</div><div class="t2">${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas</span> ':''}${(d.files||[]).length} lampiran</div></td><td class="small">${esc(d.type)}</td><td class="small">${esc(d.from)}</td>
+  ${list.map(d => `<tr onclick="docDetail('${d.id}')"><td><div class="t1">${esc(d.title)}</div><div class="t2">${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas</span> ':''}${(d.files||[]).length} lampiran</div></td><td class="small">${esc(d.type)}<div class="t2">${ic('pen')}${SIGN_TYPES[signTypeOf(d)].label}</div></td><td class="small">${esc(d.from)}</td>
     <td class="small">${d.deadline ? (d.status==='menunggu' && d.deadline < t ? `<b style="color:var(--red)">${fmtD(d.deadline,{short:true})}</b>` : d.status==='menunggu' && d.deadline===t ? `<b style="color:var(--orange)">Hari ini</b>` : fmtD(d.deadline,{short:true})) : '-'}</td>
     <td>${badge(d.status, DSTAT)}</td><td onclick="event.stopPropagation()">${d.status==='menunggu' && canTte() ? `<button class="btn btn-sm btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : d.status==='menunggu' && isAdmin() ? `<button class="btn btn-sm btn-ghost" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>` : d.tteCode ? `<span class="badge tone-${(S().signatures.find(x=>x.id===d.tteId)||{}).status==='dicabut'?'red':'blue'}" title="${esc(d.tteCode)}">${ic('shield')} TTE</span>` : ''}</td></tr>`).join('')}</tbody></table>`
   : emptyBox('pen','Tidak ada berkas', st.docTab==='menunggu' ? 'Semua berkas sudah ditandatangani.' : 'Belum ada berkas pada status ini.')}</div></div>`;
@@ -2336,7 +2359,7 @@ VIEWS.documents = () => {
 function docDetail(id){
   const d = S().documents.find(x=>x.id===id); if (!d) return; const r = d.requestId ? S().requests.find(x=>x.id===d.requestId) : null;
   modal({drawer:true, title:esc(d.title), sub:esc(d.type), body:`<div class="row wrap" style="margin-bottom:16px">${badge(d.status,DSTAT)}${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}</div>
-    <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
+    <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd><dt>Jenis tanda tangan</dt><dd>${SIGN_TYPES[signTypeOf(d)].label}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
     ${tteSection(d)}
     <div class="sec" style="margin-top:18px"><h4>Lampiran</h4>${(d.files||[]).length?filesList(d.files):'<div class="small muted">Berkas fisik / tanpa lampiran digital.</div>'}</div>`,
     foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isUtama()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
@@ -2365,6 +2388,7 @@ function docForm(id){
   modal({title: id?'Ubah Berkas':'Tambah Berkas untuk Ditandatangani', body:`<form id="fDoc" onsubmit="event.preventDefault()">
     <div class="field"><label>Judul berkas <span class="req">*</span></label><input class="input" name="title" value="${esc(d.title)}"></div>
     <div class="f2"><div class="field"><label>Jenis</label><select class="input" name="type">${DOC_TYPES.map(t=>`<option ${d.type===t?'selected':''}>${t}</option>`).join('')}</select></div><div class="field"><label>Asal berkas <span class="req">*</span></label><input class="input" name="from" value="${esc(d.from)}" placeholder="Unit / organisasi pengirim"></div></div>
+    <div class="field"><label>Jenis tanda tangan <span class="req">*</span></label><select class="input" name="signType">${Object.entries(SIGN_TYPES).map(([k,t])=>`<option value="${k}" ${signTypeOf(d)===k?'selected':''}>${t.label} — ${t.desc}</option>`).join('')}</select></div>
     <div class="f2"><div class="field"><label>Tenggat</label><input class="input" type="date" name="deadline" value="${d.deadline||''}"></div><div class="field"><label>Prioritas</label><select class="input" name="priority"><option value="normal">Normal</option><option value="tinggi" ${d.priority==='tinggi'?'selected':''}>Tinggi</option></select></div></div>
     <div class="field"><label>Catatan</label><textarea class="input" name="note" style="min-height:60px">${esc(d.note)}</textarea></div>
     <div class="field"><span class="lbl">Lampiran</span><div class="dz" onclick="addTmpFiles('docFiles')">${ic('upload')}<div class="small">Klik untuk mengunggah berkas (PDF, DOCX, gambar) — boleh banyak sekaligus</div></div><div id="docFiles">${tmpFilesHtml('docFiles')}</div></div>
@@ -2375,7 +2399,7 @@ async function saveDoc(id, sign){
   const f = formData('fDoc'); const errs = {}; if (!f.title) errs.title='Wajib diisi.'; if (!f.from) errs.from='Wajib diisi.'; if (!markErr('fDoc', errs)) return;
   if (f.perFile && (st.tmpFiles||[]).length < 2) { toast('Unggah minimal dua berkas untuk mode satu berkas = satu dokumen.', 'warn'); return; }
   await busy(sign ? '#bDocS' : '#bDoc', async () => { const old = id ? S().documents.find(x=>x.id===id) : null;
-    const fields = {type:f.type, from:f.from, deadline:f.deadline, priority:f.priority, note:f.note};
+    const fields = {type:f.type, from:f.from, deadline:f.deadline, priority:f.priority, note:f.note, signType: SIGN_TYPES[f.signType] ? f.signType : 'qr'};
     const list = !old && f.perFile ? st.tmpFiles.map(file => ({id:uid('doc'), status:'menunggu', createdAt:nowISO(), ...fields, title:`${f.title} — ${file.name.replace(/\.[^.]+$/,'')}`, files:[file]}))
       : [Object.assign(old?{...old}:{id:uid('doc'), status:'menunggu', createdAt:nowISO()}, fields, {title:f.title, files:st.tmpFiles})];
     for (const d of list) await Api.save('documents', d);
@@ -2441,7 +2465,17 @@ function qrSvg(text, px=132){
     <rect x="${l0+m-0.6}" y="${l0+m-0.6}" width="${lb+1.2}" height="${lb+1.2}" rx="1.2" fill="#fff" stroke="#0876B9" stroke-width="0.35"/>
     <image href="${EMBLEM_HD}" x="${l0+m+pad}" y="${l0+m+pad}" width="${lb-pad*2}" height="${lb-pad*2}" preserveAspectRatio="xMidYMid meet"/></svg>`;
 }
+function sigType(s){ if (SIGN_TYPES[s.signType]) return s.signType; const d = S().documents.find(x => x.id === s.docId); return signTypeOf(d); }
+function sigVisual(s, opt={}){
+  const t = sigType(s), sp = spesimen();
+  const img = t === 'paraf' ? sp.paraf : sp.ttd;
+  const gbr = img ? `<div class="img">${t==='ttdcap' && sp.cap ? `<img class="cap" src="${sp.cap}" alt="Cap">` : ''}<img class="ttd" src="${img}" alt="${t==='paraf'?'Paraf':'Tanda tangan'}"></div>` : `<div class="kosong">Spesimen ${t==='paraf'?'paraf':'tanda tangan'} belum diunggah</div>`;
+  if (t === 'paraf') return `<div class="sig-v paraf ${s.status==='dicabut'?'revoked':''}"><div class="k">Paraf</div>${gbr}<div class="cd">${esc(s.code)}</div>${s.status==='dicabut'?'<div class="kosong">DICABUT</div>':''}</div>`;
+  return `<div class="sig-v ${s.status==='dicabut'?'revoked':''}">${opt.noHead?'':`<div class="k">${esc(s.signerTitle)}</div>`}${gbr}<div class="nm">${esc(s.signerName)}</div>
+    <div class="k">${fmtDT(s.signedAt)} WIB${s.actorRole==='admin'?` · dibubuhkan oleh ${esc(s.actorName)}`:''}</div><div class="cd">${esc(s.code)}</div>${s.status==='dicabut'?'<div class="kosong">DICABUT</div>':''}</div>`;
+}
 function tteStamp(s, opt={}){
+  if (sigType(s) !== 'qr') return sigVisual(s, opt);
   return `<div class="tte-stamp ${s.status==='dicabut'?'revoked':''}">
     ${qrSvg(verifyUrl(s.code), opt.px||120)}
     <div class="tte-txt"><div class="k">Ditandatangani secara elektronik oleh</div>
@@ -2456,10 +2490,14 @@ function tteForm(ids, opt={}){
   const docs = ids.map(id => S().documents.find(x=>x.id===id)).filter(d => d && d.status==='menunggu');
   if (!docs.length) { toast('Tidak ada berkas yang menunggu tanda tangan.', 'warn'); return; }
   if (!canTte()) { toast(isAdmin() ? 'Wakil Rektor menonaktifkan pembubuhan TTE oleh admin.' : 'Anda tidak berwenang membubuhkan tanda tangan elektronik.', 'warn'); return; }
+  const kurang = [...new Set(docs.flatMap(x => perluSpesimen(signTypeOf(x))))].filter(k => !spesimen()[k]);
+  if (kurang.length) { toast(`Spesimen ${kurang.map(k=>SPES_LABEL[k].toLowerCase()).join(' & ')} Wakil Rektor belum diunggah. ${isWarek() ? 'Unggah di Profil & Biodata.' : 'Minta Wakil Rektor mengunggahnya di Profil & Biodata.'}`, 'warn'); if (isWarek()) go('profile'); return; }
   st.tteCtx = {ids:docs.map(d=>d.id), inboxId:opt.inboxId||''};
   const one = docs.length === 1, d = docs[0];
+  const jenis = [...new Set(docs.map(signTypeOf))];
   modal({title: one ? 'Tanda Tangan Elektronik' : `Tanda Tangan Elektronik — ${docs.length} berkas`, sub: one ? esc(d.title) : 'Setiap berkas mendapat kode TTE dan QR tersendiri.', body:`
-    <div class="alert info">${ic('shield')}<div>Sistem akan membuat <b>kode QR berlogo Esa Unggul</b> dengan kode verifikasi unik atas nama <b>${esc(warekSignName())}</b>, Wakil Rektor Bidang Kemahasiswaan. Sidik jari (SHA-256) setiap lampiran digital ikut dikunci sehingga perubahan berkas dapat diketahui.</div></div>
+    ${jenis.some(j => j !== 'qr') ? `<div class="alert info">${ic('pen')}<div>Jenis tanda tangan: <b>${jenis.map(j=>SIGN_TYPES[j].label).join(', ')}</b>. Spesimen Wakil Rektor dibubuhkan pada lembar pengesahan; setiap berkas tetap mendapat kode verifikasi unik.</div></div>` : ''}
+    <div class="alert info" ${jenis.every(j => j !== 'qr') ? 'style="display:none"' : ''}>${ic('shield')}<div>Sistem akan membuat <b>kode QR berlogo Esa Unggul</b> dengan kode verifikasi unik atas nama <b>${esc(warekSignName())}</b>, Wakil Rektor Bidang Kemahasiswaan. Sidik jari (SHA-256) setiap lampiran digital ikut dikunci sehingga perubahan berkas dapat diketahui.</div></div>
     ${isAdmin() ? `<div class="alert warn">${ic('info')}<div>Anda membubuhkan TTE <b>atas mandat Wakil Rektor</b>. Nama Anda (<b>${esc(me().name)}</b>) tercatat sebagai pembubuh dan tampil di halaman verifikasi.</div></div>` : ''}
     ${one ? `<dl class="dl" style="margin-bottom:14px"><dt>Berkas</dt><dd>${esc(d.title)}</dd><dt>Jenis</dt><dd>${esc(d.type)}</dd><dt>Asal</dt><dd>${esc(d.from)}</dd><dt>Lampiran</dt><dd>${(d.files||[]).length ? (d.files||[]).map(f=>esc(f.name)).join(', ') : '<span class="muted">Tanpa lampiran digital</span>'}</dd></dl>`
       : `<div class="files" style="margin:0 0 14px">${docs.map(x=>`<div class="file">${ic('file')}<span class="nm">${esc(x.title)}</span><span class="xs muted">${(x.files||[]).length} lampiran</span></div>`).join('')}</div>`}
@@ -2490,11 +2528,11 @@ function tteResult(sigIds, inboxId){
   const m = inboxId ? S().inbox.find(x=>x.id===inboxId) : null;
   st.tteDone = {sigIds:sigs.map(x=>x.id), inboxId:inboxId||''};
   modal({title: one ? 'Dokumen berhasil ditandatangani' : `${sigs.length} berkas berhasil ditandatangani`, sub: one ? `Kode verifikasi: ${esc(s.code)}` : 'Setiap berkas memiliki kode QR tersendiri.', size: one ? '' : 'lg', body:`
-    <div class="alert ok">${ic('checkc')}<div>Tanda tangan elektronik telah dibubuhkan.${m ? ` Lanjutkan dengan <b>Balas & Kirim</b> untuk mengirim hasilnya kepada ${esc(m.fromName||m.from)} dengan bahasa formal.` : ' Tempelkan kode QR pada dokumen (pengganti tanda tangan basah) atau gunakan <b>Lembar Pengesahan</b>.'}</div></div>
+    <div class="alert ok">${ic('checkc')}<div>Tanda tangan elektronik telah dibubuhkan.${m ? ` Lanjutkan dengan <b>Balas & Kirim</b> untuk mengirim hasilnya kepada ${esc(m.fromName||m.from)} dengan bahasa formal.` : (sigType(s)==='qr' ? ' Tempelkan kode QR pada dokumen (pengganti tanda tangan basah) atau gunakan <b>Lembar Pengesahan</b>.' : ' Gunakan <b>Lembar Pengesahan</b>, atau unduh gambar ' + SIGN_TYPES[sigType(s)].label.toLowerCase() + ' (PNG transparan) untuk ditempel pada dokumen.')}</div></div>
     ${one ? `<div style="display:flex;justify-content:center;margin:8px 0 4px">${tteStamp(s, {px:150})}</div>`
       : `<div class="stack" style="gap:10px">${sigs.map(x=>`<div class="row wrap" style="gap:10px;align-items:center">${tteStamp(x,{px:96})}<div class="row wrap" style="gap:6px"><button class="btn btn-sm btn-ghost" onclick="tteSheet('${x.id}')">${ic('file')}Lembar</button>${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${x.id}')">${ic('download')}PNG</button>`}</div></div>`).join('')}</div>`}`,
     foot: m ? `<button class="btn btn-ghost" onclick="closeModal()">Nanti saja</button>${one?`<button class="btn btn-ghost" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`:''}<span style="flex:1"></span><button class="btn btn-primary" onclick="replyAfterTte()">${ic('send')}Balas & Kirim</button>`
-      : one ? `${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}Unduh QR (PNG)</button>`}<button class="btn btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`
+      : one ? `${WEB_DEMO?'':`<button class="btn btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}${sigType(s)==='qr'?'Unduh QR (PNG)':'Unduh Gambar (PNG)'}</button>`}<button class="btn btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button><span style="flex:1"></span><button class="btn btn-primary" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`
       : `<span style="flex:1"></span><button class="btn btn-primary" onclick="closeModal()">Selesai</button>`});
 }
 function replyAfterTte(){ const c = st.tteDone; replyComposer(c.inboxId, 'ttd', {sigs:c.sigIds.map(id=>S().signatures.find(s=>s.id===id))}); }
@@ -2515,7 +2553,7 @@ function tteSection(d){
     ${tteStamp(s)}
     ${s.status==='dicabut' ? `<div class="small" style="margin-top:8px;color:var(--red)">Dicabut ${fmtDT(s.revokedAt)} oleh ${esc(s.revokedBy||'')}: ${esc(s.revokeReason||'')}</div>` : ''}
     <div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm btn-ghost" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button><button class="btn btn-sm btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button>
-      ${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}Unduh QR</button>`}
+      ${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}${sigType(s)==='qr'?'Unduh QR':'Unduh Gambar'}</button>`}
       ${s.status==='valid' && isStaff() ? `<button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="tteRevoke('${s.id}')">${ic('x')}Cabut</button>` : ''}</div></div>`;
 }
 
@@ -2526,11 +2564,16 @@ function sheetHtml(s, qrImg){
     <h2>LEMBAR PENGESAHAN ELEKTRONIK</h2>
     <table><tr><td>Nomor</td><td>: ${esc(s.docNo||'-')}</td></tr><tr><td>Perihal / dokumen</td><td>: <b>${esc(s.docTitle)}</b></td></tr><tr><td>Jenis</td><td>: ${esc(s.docType||'-')}</td></tr><tr><td>Asal</td><td>: ${esc(s.docFrom||'-')}</td></tr>
       ${(s.files||[]).length?`<tr><td>Berkas digital</td><td>: ${s.files.map(f=>`${esc(f.name)}<br><span class="hash">SHA-256: ${esc(f.hash)}</span>`).join('<br>')}</td></tr>`:''}</table>
-    <p>Dokumen tersebut di atas telah diperiksa dan disahkan secara elektronik.</p>
+    <p>Dokumen tersebut di atas telah diperiksa dan disahkan secara elektronik${sigType(s)==='qr' ? '' : ' (' + SIGN_TYPES[sigType(s)].label.toLowerCase() + ')'}.</p>
     <div class="ttd"><div>Jakarta, ${fmtD(s.signedAt.slice(0,10),{noDay:true})}<br>${esc(s.signerTitle)},</div>
-      <div class="qrbox">${qrImg ? `<img src="${qrImg}" width="118" height="118" alt="QR TTE">` : qrSvg(verifyUrl(s.code), 118)}</div>
+      ${sigType(s) === 'qr' ? `<div class="qrbox">${qrImg ? `<img src="${qrImg}" width="118" height="118" alt="QR TTE">` : qrSvg(verifyUrl(s.code), 118)}</div>` : sheetSig(s)}
       <div><b><u>${esc(s.signerName)}</u></b></div>${s.actorRole==='admin'?`<div style="font-size:11px;color:#64748B">Dibubuhkan oleh ${esc(s.actorName)} atas mandat</div>`:''}</div>
-    <div class="foot">${qrImg?'':ic('shield')}<div>Dokumen ini ditandatangani secara elektronik dan sah sebagai pengganti tanda tangan basah. Keabsahan dapat diperiksa dengan memindai kode QR di atas, atau membuka menu <b>Cek Keabsahan TTE</b> pada Sistem Agenda Wakil Rektor dan memasukkan kode <b>${esc(s.code)}</b>.${s.status==='dicabut'?' <b style="color:#C93B3B">STATUS: DICABUT.</b>':''}</div></div></div>`;
+    <div class="foot">${qrImg?'':ic('shield')}<div>Dokumen ini ditandatangani secara elektronik dan sah sebagai pengganti tanda tangan basah. Keabsahan dapat diperiksa ${sigType(s)==='qr' ? 'dengan memindai kode QR di atas, atau' : 'dengan'} membuka menu <b>Cek Keabsahan TTE</b> pada Sistem Agenda Wakil Rektor dan memasukkan kode <b>${esc(s.code)}</b>.${s.status==='dicabut'?' <b style="color:#C93B3B">STATUS: DICABUT.</b>':''}</div></div></div>`;
+}
+function sheetSig(s){
+  const t = sigType(s), sp = spesimen(), img = t === 'paraf' ? sp.paraf : sp.ttd;
+  if (!img) return '<div style="height:70px;color:#C93B3B;font-size:11px">(spesimen belum diunggah)</div>';
+  return `<div style="position:relative;height:${t==='paraf'?60:90}px;margin:6px 0 4px">${t==='ttdcap' && sp.cap ? `<img src="${sp.cap}" style="position:absolute;left:-16px;top:-10px;height:110px;opacity:.88" alt="Cap">` : ''}<img src="${img}" style="position:relative;max-height:${t==='paraf'?56:86}px;max-width:240px" alt="Tanda tangan"></div>`;
 }
 function tteSheet(id){
   const s = S().signatures.find(x=>x.id===id); if (!s) return;
@@ -2559,6 +2602,7 @@ async function downloadTtePng(id){
   const a = document.createElement('a'); a.download = `TTE-${s.code}.png`; a.href = await ttePngDataUrl(s); a.click();
 }
 async function ttePngDataUrl(s){
+  if (sigType(s) !== 'qr') return sigPngDataUrl(s);
   const svg = qrSvg(verifyUrl(s.code), 600).replace('<svg ', '<svg ');
   const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); });
   const W = 1500, H = 640, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -2569,6 +2613,18 @@ async function ttePngDataUrl(s){
   g.fillStyle = '#64748B'; g.font = '30px Arial'; g.fillText(fmtDT(s.signedAt) + ' WIB', 660, 380);
   g.fillStyle = '#0876B9'; g.font = 'bold 34px monospace'; g.fillText(s.code, 660, 440);
   g.fillStyle = '#64748B'; g.font = '26px Arial'; g.fillText(s.actorRole==='admin' ? `Dibubuhkan oleh ${s.actorName} atas mandat.` : 'Pindai kode QR untuk memeriksa keabsahan.', 660, 520);
+  return c.toDataURL('image/png');
+}
+
+/* PNG spesimen (transparan) untuk ditempel di Word/PDF */
+async function sigPngDataUrl(s){
+  const t = sigType(s), sp = spesimen(), load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+  const ttd = await load(t === 'paraf' ? sp.paraf : sp.ttd), cap = t === 'ttdcap' && sp.cap ? await load(sp.cap) : null;
+  const H = t === 'paraf' ? 200 : 300, w = Math.round(ttd.width * (H / ttd.height));
+  const capH = Math.round(H * 1.25), capW = cap ? Math.round(cap.width * (capH / cap.height)) : 0;
+  const W = Math.max(w + 140, capW + 40), c = document.createElement('canvas'); c.width = W; c.height = capH + 20; const g = c.getContext('2d');
+  if (cap) { g.globalAlpha = .88; g.drawImage(cap, 10, 10, capW, capH); g.globalAlpha = 1; }
+  g.drawImage(ttd, cap ? 90 : 10, (c.height - H) / 2, w, H);
   return c.toDataURL('image/png');
 }
 
@@ -3086,9 +3142,19 @@ VIEWS.users = () => {
   return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari nama, email, unit…" value="${esc(st.userQ)}" oninput="st.userQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengguna"></div>
     <div class="row small">${Object.entries(ROLES).map(([k,r])=>`<span class="badge tone-${r.tone}">${r.label}: ${S().users.filter(u=>u.role===k).length}</span>`).join('')}</div><div class="grow"></div><button class="btn btn-primary" onclick="userForm()">${ic('plus')}Tambah Pengguna</button></div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Prodi / Biro / Instansi</th><th>Kontak</th><th>Pengajuan</th><th>Status</th></tr></thead><tbody>
-  ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm',u.photo)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td>${roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
+  ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm',u.photo)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td onclick="event.stopPropagation()">${isUtama() && u.id !== me().id ? `<select class="input peran" aria-label="Peran ${esc(u.name)}" onchange="gantiPeran('${u.id}', this.value, this)">${Object.entries(ROLES).filter(([k]) => k !== 'warek' || u.role === 'warek').map(([k,r])=>`<option value="${k}" ${u.role===k?'selected':''}>${r.label}</option>`).join('')}</select>` : roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
   </tbody></table></div></div>`;
 };
+async function gantiPeran(id, role, el){
+  const u = userById(id); if (!u || u.role === role) return;
+  const lama = u.role;
+  const info = role === 'admin' ? ' Akun ini akan bisa memvalidasi pengajuan & undangan, mengelola agenda, berkas, dokumentasi, dan pengguna.' : '';
+  confirmBox('Ubah peran pengguna?', `<b>${esc(u.name)}</b>: ${ROLES[lama].label} → <b>${ROLES[role].label}</b>.${info}`, 'Ubah peran', async () => {
+    try { await Api.save('users', {...u, role}); closeModal(); render(); toast(`${u.name} sekarang ${ROLES[role].label}.`); }
+    catch(e){ toast(errMsg(e), 'error'); }
+  });
+  setTimeout(() => { if (el && userById(id).role === lama) el.value = lama; }, 0);
+}
 function userForm(id){
   const u = id ? userById(id) : {role:'mahasiswa', name:'', email:'', phone:'', unit:'', jabatan:'', identityNo:'', active:true};
   modal({title: id?'Ubah Pengguna':'Tambah Pengguna', body:`<form id="fUsr" onsubmit="event.preventDefault()">
@@ -3171,7 +3237,7 @@ VIEWS.profile = () => {
       <div class="field"><label>Alamat (opsional)</label><textarea class="input" name="address" style="min-height:60px">${esc(u.address||'')}</textarea></div>
       <button class="btn btn-primary" id="bPro">${ic('check')}Simpan Biodata</button>
     </form></div></div>
-    <div class="stack">${isWarek() ? `<div class="card"><div class="card-h"><h3>Tanda Tangan Elektronik</h3></div><div class="card-b">
+    <div class="stack">${isWarek() ? spesimenCard() : ''}${isWarek() ? `<div class="card"><div class="card-h"><h3>Tanda Tangan Elektronik</h3></div><div class="card-b">
       <label class="check"><input type="checkbox" id="tteDel" ${tteDelegated()?'checked':''} onchange="setTteDelegate(this.checked)">Izinkan admin rektorat membubuhkan TTE atas nama saya</label>
       <div class="hint" style="margin-top:6px">Untuk mengesahkan sertifikat atau surat yang dibuat sekretariat. Setiap TTE oleh admin mencatat nama admin pembubuh dan tampil di halaman verifikasi. Matikan kapan saja untuk menghentikan mandat.</div></div></div>` : ''}
     <div class="card"><div class="card-h"><h3>Ganti Kata Sandi</h3></div><div class="card-b"><form id="fPw" onsubmit="event.preventDefault();changePw()">
@@ -3180,6 +3246,58 @@ VIEWS.profile = () => {
       <div class="field"><label>Ulangi kata sandi baru</label><input class="input" type="password" name="p2" autocomplete="new-password"></div>
       <button class="btn btn-ghost" id="bPw">${ic('key')}Perbarui Kata Sandi</button></form></div></div></div></div>`;
 };
+function spesimenCard(){
+  const sp = spesimen();
+  return `<div class="card"><div class="card-h"><h3>Spesimen Tanda Tangan, Cap & Paraf</h3></div><div class="card-b">
+    <div class="small muted" style="margin-bottom:10px">Dipakai untuk berkas dengan jenis <b>Tanda tangan saja</b>, <b>Tanda tangan + cap</b>, atau <b>Paraf saja</b>. Unggah foto/scan di atas kertas putih (latar putih dibuat transparan otomatis), atau gambar langsung.</div>
+    <div class="spes">${['ttd','cap','paraf'].map(k => `<div class="it"><b class="small">${SPES_LABEL[k]}</b><div class="pv">${sp[k] ? `<img src="${sp[k]}" alt="${SPES_LABEL[k]}">` : '<span class="xs muted">Belum ada</span>'}</div>
+      <div class="row wrap" style="gap:6px;justify-content:center"><button type="button" class="btn btn-sm btn-ghost" id="bSp_${k}" onclick="unggahSpesimen('${k}')">${ic('upload')}Unggah</button>${k !== 'cap' ? `<button type="button" class="btn btn-sm btn-ghost" onclick="gambarSpesimen('${k}')">${ic('pen')}Gambar</button>` : ''}${sp[k] ? `<button type="button" class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="hapusSpesimen('${k}')">${ic('x')}</button>` : ''}</div></div>`).join('')}</div>
+  </div></div>`;
+}
+/* Rapikan gambar spesimen: latar putih → transparan, potong tepi kosong, perkecil */
+function rapikanSpesimen(src, jenis){
+  return new Promise((res, rej) => { const img = new Image(); img.onload = () => {
+    const maxW = jenis === 'cap' ? 360 : jenis === 'paraf' ? 300 : 520, maxH = jenis === 'cap' ? 360 : 220;
+    let sc = Math.min(1, 1400 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas'); c.width = Math.round(img.width*sc); c.height = Math.round(img.height*sc);
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height), px = d.data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) { const i = (y*c.width + x)*4, r = px[i], gg = px[i+1], b = px[i+2];
+      const terang = (r + gg + b) / 3; if (terang > 215 && Math.max(r,gg,b) - Math.min(r,gg,b) < 40) px[i+3] = 0; else if (terang > 180) px[i+3] = Math.min(px[i+3], Math.round((215 - terang) * 7));
+      if (px[i+3] > 30) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+    if (x1 < 0) { rej(new Error('Gambar kosong atau terlalu terang.')); return; }
+    g.putImageData(d, 0, 0);
+    const w = x1 - x0 + 1, h = y1 - y0 + 1; let k = Math.min(1, maxW / w, maxH / h), out = '';
+    for (let n = 0; n < 6; n++) { const o = document.createElement('canvas'); o.width = Math.max(1, Math.round(w*k)); o.height = Math.max(1, Math.round(h*k));
+      o.getContext('2d').drawImage(c, x0, y0, w, h, 0, 0, o.width, o.height); out = o.toDataURL('image/png'); if (out.length <= 44000) break; k *= .8; }
+    res(out); }; img.onerror = () => rej(new Error('Berkas bukan gambar yang valid.')); img.src = src; });
+}
+async function simpanSpesimen(jenis, img){
+  await Api.simpanSpesimen(jenis, img); render(); toast(img ? `${SPES_LABEL[jenis]} tersimpan.` : `${SPES_LABEL[jenis]} dihapus.`);
+}
+async function unggahSpesimen(jenis){
+  const [file] = await pickFiles('image/*'); if (!file) return;
+  await busy('#bSp_' + jenis, async () => { const img = await rapikanSpesimen(await readFile(file), jenis); await simpanSpesimen(jenis, img); });
+}
+function hapusSpesimen(jenis){ confirmBox(`Hapus spesimen ${SPES_LABEL[jenis].toLowerCase()}?`, 'Berkas yang sudah ditandatangani akan menampilkan spesimen kosong sampai diunggah lagi.', 'Hapus', async () => { await simpanSpesimen(jenis, ''); closeModal(); }, true); }
+function gambarSpesimen(jenis){
+  modal({title:`Gambar ${SPES_LABEL[jenis].toLowerCase()}`, sub:'Gunakan mouse, jari, atau stylus.', body:`<canvas class="pad" id="pad"></canvas><div class="hint" style="margin-top:6px">Tanda tangan sebesar mungkin di dalam kotak.</div>`,
+    foot:`<button class="btn btn-ghost" onclick="padHapus()">${ic('undo')}Ulangi</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bPad" onclick="padSimpan('${jenis}')">${ic('check')}Simpan</button>`});
+  setTimeout(() => {
+    const c = $('#pad'); if (!c) return; const r = c.getBoundingClientRect(), dpr = 2; c.width = r.width*dpr; c.height = r.height*dpr;
+    const g = c.getContext('2d'); g.scale(dpr, dpr); g.lineWidth = 3.2; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#0B2545';
+    let on = false; const pos = e => { const b = c.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; };
+    c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); g.beginPath(); g.moveTo(...pos(e)); st.padIsi = true; };
+    c.onpointermove = e => { if (!on) return; g.lineTo(...pos(e)); g.stroke(); };
+    c.onpointerup = c.onpointercancel = () => { on = false; };
+    st.padIsi = false;
+  }, 50);
+}
+function padHapus(){ const c = $('#pad'); if (c) { c.getContext('2d').clearRect(0, 0, c.width, c.height); st.padIsi = false; } }
+async function padSimpan(jenis){
+  if (!st.padIsi) { toast('Kotak masih kosong.', 'warn'); return; }
+  await busy('#bPad', async () => { const img = await rapikanSpesimen($('#pad').toDataURL('image/png'), jenis); await simpanSpesimen(jenis, img); closeModal(); });
+}
 async function gantiFoto(){
   const [file] = await pickFiles('image/*'); if (!file) return;
   await busy('#bFoto', async () => {
