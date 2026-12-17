@@ -650,7 +650,7 @@ function toast(msg, type='ok'){
 }
 
 /* ---------- Data & API ---------- */
-const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox','inbox','signatures','tasks'];
+const COLS = ['users','slots','requests','agenda','documents','documentation','notifications','outbox','inbox','signatures','tasks','pegangan'];
 const DB = { data:null, token:null, me:null };
 const S = () => DB.data;
 const settings = () => DB.data.settings || {};
@@ -1388,7 +1388,7 @@ function homeStaff(){
       ${riwayatCard(S().requests, true)}
     </div>
     <div class="stack">
-      ${homeTasksCard()}
+      ${homeTasksCard()}${peganganCard()}
       ${isWarek() ? `<div class="card"><div class="card-h"><h3>Perlu Keputusan Anda</h3><span class="badge tone-purple">${pendingWR.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${pendingWR.length ? pendingWR.map(r => reqMini(r)).join('') : emptyBox('checkc','Semua sudah diputuskan','Pengajuan yang diteruskan admin akan tampil di sini.')}</div></div>`
       : `<div class="card"><div class="card-h"><h3>Antrian Verifikasi</h3><span class="badge tone-orange">${pendingAdm.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('requests')">Kelola</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
@@ -1907,12 +1907,308 @@ function peranAgendaHtml(a){
   const k = a.wrRole === 'none' ? 'none' : peranWR(a), list = tugasAgenda().filter(t => t.agendaId === a.id);
   return `<div class="sec"><h4>Tugas Wakil Rektor</h4>
     <div class="row wrap" style="gap:8px;margin-bottom:8px"><label class="small muted" for="wrRole">Peran WR</label><select class="input" id="wrRole" style="width:auto" onchange="setPeranWR('${a.id}',this.value)">${Object.entries(PERAN_WR).map(([v,p]) => `<option value="${v}" ${k===v?'selected':''}>${p.label}</option>`).join('')}<option value="none" ${k==='none'?'selected':''}>Bukan tugas WR (jangan masukkan daftar tugas)</option></select>${a.wrRole ? '' : '<span class="xs muted">terdeteksi otomatis dari agenda/email</span>'}</div>
-    ${list.length ? `<div class="tk-list">${list.map(t => taskRow(t, {noAgenda:true})).join('')}</div>` : k === 'none' ? '<div class="muted small">Agenda ini tidak dimasukkan ke daftar tugas.</div>' : ''}</div>`;
+    ${list.length ? `<div class="tk-list">${list.map(t => taskRow(t, {noAgenda:true})).join('')}</div>` : k === 'none' ? '<div class="muted small">Agenda ini tidak dimasukkan ke daftar tugas.</div>' : ''}
+    ${k !== 'none' ? (pgnOf(a.id) ? `<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas Pegangan & Naskah</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','slide')">${ic('eye')}Slide</button><span class="xs muted">${pgnOf(a.id).engine === 'ai' ? 'disusun AI' : 'draf template'} · ${fmtDT(pgnOf(a.id).updatedAt || pgnOf(a.id).generatedAt)}</span></div>`
+      : `<button class="btn btn-sm btn-primary" style="margin-top:10px" onclick="siapkanPegangan('${a.id}', this)">${ic('file')}Siapkan Berkas Pegangan, Naskah & Slide</button>`) : ''}</div>`;
 }
 async function setPeranWR(id, v){
   const a = S().agenda.find(x => x.id === id); if (!a) return;
   a.wrRole = v; await Api.save('agenda', a); agendaDetail(id); render();
   toast(v === 'none' ? 'Agenda dikeluarkan dari daftar tugas WR.' : `Peran WR: ${PERAN_WR[v].label}.`, 'success');
+}
+/* ---- Berkas pegangan tugas WR: ringkasan, highlight, naskah sambutan, slide (Claude / template) ---- */
+const PPTX_URL = window.PPTX_URL || 'https://warekesaunggul.com/lib/pptxgen.bundle.js';
+let _pptxLib = null;
+function muatPptx(){
+  if (window.PptxGenJS) return Promise.resolve(window.PptxGenJS);
+  if (_pptxLib) return _pptxLib;
+  _pptxLib = new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = PPTX_URL; sc.onload = () => window.PptxGenJS ? res(window.PptxGenJS) : rej(new Error('Pustaka PowerPoint gagal dimuat.')); sc.onerror = () => { _pptxLib = null; rej(new Error('Pustaka PowerPoint gagal dimuat. Periksa koneksi internet.')); }; document.head.appendChild(sc); });
+  return _pptxLib;
+}
+const pgnOf = aid => (S().pegangan || []).find(x => x.agendaId === aid);
+const jamPlus = (hhmm, m) => { if (!/^\d{1,2}:\d{2}$/.test(hhmm || '')) return ''; const [h, mi] = hhmm.split(':').map(Number); const t = (h * 60 + mi + m + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+const DURASI_PERAN = {sambutan:7, pembicara:25, mengajar:90, juri:10, memimpin:10, bimbingan:5, audiensi:5, hadir:3, ttd:3, lainnya:5};
+const SALAM_LINTAS = 'Assalamu’alaikum warahmatullahi wabarakatuh, salam sejahtera bagi kita semua, shalom, Om Swastiastu, Namo Buddhaya, salam kebajikan.';
+
+function peganganTemplate(a){
+  const k = peranWR(a), P = PERAN_WR[k], judul = a.title, dur = DURASI_PERAN[k] || 5;
+  const tempat = a.mode === 'Daring' ? `Daring${a.link ? ' — ' + a.link : ''}` : (a.location || '[isi: tempat kegiatan]');
+  const penyelenggara = (a.attendees || '').split(/[,(·]/)[0].trim() || '[isi: penyelenggara]';
+  const isiPeran = {
+    sambutan:[
+      `Kegiatan ${judul} ini merupakan wujud nyata semangat mahasiswa Universitas Esa Unggul untuk terus belajar, berkarya, dan memberi manfaat. Atas nama pimpinan universitas, saya menyampaikan apresiasi setinggi-tingginya kepada panitia dan seluruh pihak yang telah bekerja keras mempersiapkan kegiatan ini.`,
+      `Universitas Esa Unggul berkomitmen menyiapkan lulusan yang unggul secara akademik sekaligus berkarakter: berintegritas, kreatif, dan peduli. Kegiatan kemahasiswaan seperti ini adalah ruang terbaik untuk mengasah kepemimpinan, kerja sama, dan tanggung jawab — bekal yang tidak selalu didapat di ruang kelas.`,
+      `Saya berpesan kepada seluruh peserta: ikuti setiap rangkaian acara dengan sungguh-sungguh, jalin jejaring seluas-luasnya, dan bawa pulang gagasan yang dapat diwujudkan untuk kampus dan masyarakat. [isi: pesan khusus terkait tema kegiatan]`
+    ],
+    pembicara:[
+      `Pada kesempatan ini saya akan berbagi pandangan mengenai ${judul}. Topik ini relevan dengan tantangan generasi muda hari ini, ketika perubahan berlangsung cepat dan menuntut kemampuan beradaptasi.`,
+      `Ada tiga hal yang ingin saya tekankan. Pertama, pentingnya fondasi karakter dan integritas. Kedua, kompetensi yang terus diperbarui melalui pembelajaran sepanjang hayat. Ketiga, keberanian untuk berkolaborasi dan memberi dampak. [isi: data/contoh pendukung]`,
+      `Di Universitas Esa Unggul, kami mendorong mahasiswa untuk tidak hanya menjadi penonton perubahan, tetapi penggerak perubahan. Saya berharap diskusi kita hari ini melahirkan langkah konkret yang dapat segera dijalankan.`
+    ],
+    mengajar:[
+      `Pertemuan hari ini membahas ${judul}. Setelah sesi ini, mahasiswa diharapkan mampu memahami konsep utama dan menerapkannya dalam konteks nyata. [isi: capaian pembelajaran]`,
+      `Kita akan memulai dengan pengantar konsep, dilanjutkan studi kasus, lalu diskusi kelompok dan refleksi. [isi: pokok bahasan dan referensi]`,
+      `Di akhir sesi, setiap kelompok menyampaikan ringkasan temuan, dan tugas mandiri dikumpulkan sesuai tenggat yang disepakati.`
+    ],
+    juri:[`Selamat kepada seluruh peserta ${judul} yang telah menampilkan karya terbaiknya. Penilaian dilakukan secara objektif, transparan, dan berpedoman pada kriteria yang telah ditetapkan panitia. [isi: kriteria penilaian]`, `Kemenangan bukan satu-satunya tujuan; proses belajar dan keberanian tampil adalah pencapaian yang patut dibanggakan.`],
+    memimpin:[`Rapat ${judul} hari ini bertujuan menyepakati langkah-langkah konkret dan pembagian tanggung jawab. [isi: agenda rapat]`, `Saya minta setiap unit menyampaikan perkembangan secara ringkas, kendala yang dihadapi, serta usulan solusi, agar keputusan dapat diambil hari ini.`],
+    bimbingan:[`Terima kasih atas kehadiran dan keterbukaan dalam sesi ${judul}. Mari kita fokus pada kebutuhan utama dan langkah tindak lanjut yang realistis.`],
+    audiensi:[`Terima kasih atas kunjungan dalam rangka ${judul}. Universitas Esa Unggul terbuka terhadap kolaborasi yang memberi manfaat bagi pengembangan mahasiswa. [isi: poin kerja sama yang diusulkan]`],
+    hadir:[`Terima kasih atas undangan dalam ${judul}. Saya mengapresiasi inisiatif penyelenggara dan berharap kegiatan ini memperkuat sinergi demi kemajuan mahasiswa.`],
+    ttd:[`Penandatanganan dalam rangka ${judul} menandai komitmen bersama untuk melaksanakan program yang telah disepakati dengan penuh tanggung jawab.`],
+    lainnya:[`Terima kasih atas kesempatan dalam ${judul}. [isi: pokok yang akan disampaikan]`]
+  }[k];
+  const slides = {
+    sambutan:[['Apresiasi', ['Terima kasih kepada panitia & seluruh pihak', 'Semangat mahasiswa untuk berkarya', '[isi: capaian/persiapan kegiatan]']],
+      ['Komitmen Universitas Esa Unggul', ['Lulusan unggul dan berkarakter', 'Integritas, kreativitas, kepedulian', 'Kegiatan kemahasiswaan = ruang kepemimpinan']],
+      ['Harapan untuk Peserta', ['Ikuti setiap sesi dengan sungguh-sungguh', 'Bangun jejaring dan kolaborasi', 'Wujudkan gagasan untuk kampus & masyarakat']],
+      ['Pesan Penutup', ['Jaga nama baik almamater', 'Terus belajar, terus berkontribusi']]],
+    pembicara:[['Latar Belakang', ['Perubahan yang cepat menuntut adaptasi', '[isi: data/fenomena pendukung]']], ['Tiga Kunci', ['Karakter & integritas', 'Kompetensi sepanjang hayat', 'Kolaborasi berdampak']],
+      ['Contoh & Praktik Baik', ['[isi: studi kasus / pengalaman]', 'Program kemahasiswaan UEU']], ['Langkah Konkret', ['Apa yang bisa dimulai hari ini', 'Dukungan kampus untuk mahasiswa']], ['Diskusi', ['Pertanyaan & tanggapan']]],
+    mengajar:[['Capaian Pembelajaran', ['[isi: CPMK pertemuan ini]']], ['Pokok Bahasan', ['Konsep utama', 'Kerangka berpikir', '[isi: referensi]']], ['Studi Kasus', ['[isi: kasus nyata]', 'Analisis kelompok']], ['Diskusi & Refleksi', ['Temuan kelompok', 'Kaitan dengan praktik']], ['Tugas', ['[isi: tugas mandiri & tenggat]']]],
+    juri:[['Kriteria Penilaian', ['[isi: kriteria dari panitia]']], ['Catatan untuk Peserta', ['Proses belajar adalah kemenangan', 'Terus kembangkan karya']]],
+    memimpin:[['Agenda Rapat', ['[isi: agenda]']], ['Perkembangan & Kendala', ['Laporan tiap unit']], ['Keputusan & Tindak Lanjut', ['PIC dan tenggat']]]
+  }[k] || [['Pokok Penyampaian', ['[isi: poin utama]']]];
+  return {
+    id:'pgn_' + a.id, agendaId:a.id, peran:P.label, engine:'template', generatedAt:nowISO(), generatedBy:me().name, naskahEdit:'',
+    ringkasan:`${judul} dilaksanakan pada ${fmtD(a.date)}, pukul ${timeStr(a)}, ${tempat}.${a.description ? ' ' + String(a.description).replace(/\s+/g, ' ').slice(0, 260) : ''}`,
+    tujuan:{sambutan:'Memberikan sambutan dan dukungan pimpinan universitas, sekaligus membuka kegiatan bila diminta panitia.', pembicara:'Menyampaikan materi sebagai narasumber dan memberi inspirasi kepada peserta.', mengajar:'Melaksanakan perkuliahan sesuai capaian pembelajaran.', juri:'Menilai secara objektif dan memberi arahan kepada peserta.', memimpin:'Memimpin rapat hingga tercapai keputusan dan tindak lanjut yang jelas.', bimbingan:'Memberikan arahan dan solusi kepada mahasiswa.', audiensi:'Menerima tamu dan menjajaki kerja sama yang bermanfaat.', hadir:'Mewakili pimpinan universitas dan menjaga hubungan baik dengan penyelenggara.', ttd:'Menandatangani berkas/kesepakatan sesuai kewenangan.', lainnya:'Melaksanakan tugas sesuai undangan.'}[k],
+    highlight:[
+      {label:'Waktu', isi:`${fmtD(a.date)}, ${timeStr(a)}`, penting:true},
+      {label:'Disarankan tiba', isi:a.start ? `${jamPlus(a.start, -15)} WIB (15 menit sebelum acara)` : '[isi: jam tiba]', penting:true},
+      {label:'Tempat', isi:tempat, penting:true},
+      {label:'Peran WR', isi:P.label, penting:true},
+      {label:'Durasi bicara', isi:`± ${dur} menit`, penting:false},
+      {label:'Pakaian', isi:'[isi: sesuai undangan — mis. batik / jas almamater]', penting:false},
+      {label:'PIC / kontak', isi:a.pic || '[isi: kontak panitia]', penting:false},
+      {label:'Peserta', isi:a.attendees || '[isi: peserta]', penting:false}
+    ],
+    rundown:[
+      {waktu:jamPlus(a.start, -15) || '-', kegiatan:'Tiba di lokasi, diterima panitia, ramah tamah (perkiraan)'},
+      {waktu:a.start || '-', kegiatan:'Pembukaan oleh pembawa acara (perkiraan)'},
+      {waktu:jamPlus(a.start, 10) || '-', kegiatan:`${P.label} — ± ${dur} menit (perkiraan)`},
+      {waktu:a.end || '-', kegiatan:'Penutupan / foto bersama (perkiraan)'}
+    ],
+    poin_kunci:{sambutan:['Apresiasi kepada panitia dan peserta', 'Komitmen UEU membentuk lulusan unggul dan berkarakter', 'Harapan agar peserta aktif dan berkolaborasi'], pembicara:['Karakter dan integritas sebagai fondasi', 'Kompetensi sepanjang hayat', 'Kolaborasi yang berdampak'], mengajar:['Capaian pembelajaran pertemuan', 'Konsep inti dan contoh nyata', 'Tugas dan evaluasi']}[k] || ['Apresiasi kepada penyelenggara', 'Dukungan universitas', 'Tindak lanjut yang jelas'],
+    penghormatan:['Yang saya hormati, Bapak/Ibu pimpinan Universitas Esa Unggul', 'Yang saya hormati, [isi: pejabat/tamu undangan yang hadir]', `Yang saya hormati, panitia penyelenggara ${penyelenggara}`, 'Para mahasiswa yang saya banggakan', 'Hadirin yang berbahagia'],
+    sambutan:{
+      judul:`${P.label} — ${judul}`, durasi_menit:dur, salam_pembuka:SALAM_LINTAS,
+      pembuka:'Puji syukur kita panjatkan ke hadirat Tuhan Yang Maha Esa, karena atas rahmat dan karunia-Nya kita dapat berkumpul dalam keadaan sehat. Terima kasih kepada penyelenggara atas undangan dan kesempatan yang diberikan kepada saya.',
+      isi:isiPeran,
+      penutup:k === 'sambutan' ? `Akhir kata, dengan memohon rida Tuhan Yang Maha Esa, ${judul} secara resmi saya nyatakan dibuka. Selamat mengikuti kegiatan, semoga sukses dan bermanfaat.` : 'Demikian yang dapat saya sampaikan. Semoga bermanfaat dan membawa kebaikan bagi kita semua. Terima kasih.',
+      salam_penutup:'Wassalamu’alaikum warahmatullahi wabarakatuh, salam sejahtera bagi kita semua.'
+    },
+    slides:slides.map(([j, p]) => ({judul:j, poin:p, catatan:''})),
+    antisipasi:[{pertanyaan:'Bagaimana dukungan universitas terhadap kegiatan/inisiatif mahasiswa?', jawaban:'Sampaikan program kemahasiswaan dan kanal pengajuan melalui Biro Kemahasiswaan; tekankan keterbukaan pimpinan.'}],
+    checklist:['Naskah dicetak (huruf besar) dan disimpan di ponsel', k === 'pembicara' || k === 'mengajar' ? 'Materi presentasi dikirim ke panitia/operator H-1' : 'Konfirmasi kehadiran ke panitia', 'Konfirmasi susunan acara & urutan sambutan', 'Kendaraan/rute dan waktu berangkat', 'Pakaian sesuai ketentuan acara'],
+    perlu_konfirmasi:['Daftar pejabat/tamu yang hadir untuk urutan penghormatan', 'Susunan acara final dan durasi bicara', 'Ketentuan pakaian', 'Nama dan nomor kontak panitia']
+  };
+}
+Api.siapkanPegangan = async function(a){
+  const label = PERAN_WR[peranWR(a)].label;
+  if (SERVER && settings().aiReady){
+    try { const r = await gs('apiSiapkanPegangan', DB.token, a.id, label); const arr = S().pegangan; const i = arr.findIndex(x => x.id === r.id); if (i >= 0) arr[i] = r; else arr.push(r); return r; }
+    catch(e){ if (!/not found|apiSiapkanPegangan/i.test(errMsg(e))) throw e; toast('Fitur AI berkas pegangan belum aktif di server (perbarui Code.gs). Draf template dibuat sebagai gantinya.', 'warn'); }
+  } else if (SERVER) toast('AI belum aktif (kunci ANTHROPIC_API_KEY belum dipasang). Draf template dibuat sebagai gantinya.', 'warn');
+  return Api.save('pegangan', peganganTemplate(a));
+};
+async function siapkanPegangan(aid, btn){
+  const a = S().agenda.find(x => x.id === aid); if (!a) return;
+  const jalan = async () => { const p = await Api.siapkanPegangan(a); return p; };
+  try {
+    if (btn) await busy(btn, jalan); else await jalan();
+    render(); bukaPegangan(aid); toast('Berkas pegangan & draf naskah siap ditinjau.', 'success');
+  } catch(e){ toast('Gagal menyiapkan berkas: ' + errMsg(e), 'error'); }
+}
+async function siapkanSemuaPegangan(btn){
+  const list = tugasAgenda().filter(t => t.key.startsWith('ag:') && !t.done && t.due <= iso(addDays(new Date(), 14)) && !pgnOf(t.agendaId) && ['sambutan','pembicara','mengajar','juri','hadir','memimpin'].includes(t.peran));
+  if (!list.length){ toast('Semua tugas 14 hari ke depan sudah punya berkas pegangan.', 'info'); return; }
+  const b = btn, h = b.innerHTML; b.disabled = true; let n = 0;
+  for (const t of list){ b.textContent = `Menyiapkan ${++n}/${list.length}…`; try { await Api.siapkanPegangan(S().agenda.find(x => x.id === t.agendaId)); } catch(e){ toast(`Gagal: ${t.title} — ${errMsg(e)}`, 'error'); } }
+  b.disabled = false; b.innerHTML = h; render(); toast(`${n} berkas pegangan disiapkan.`, 'success');
+}
+const tandaIsi = s => esc(s || '').replace(/\[isi:[^\]]*\]/g, m => `<mark>${m}</mark>`);
+function naskahTeks(p){
+  if (p.naskahEdit) return p.naskahEdit;
+  const s = p.sambutan || {};
+  return [s.salam_pembuka, (p.penghormatan || []).join(',\n') + ',', s.pembuka].concat(s.isi || [], [s.penutup, s.salam_penutup]).filter(Boolean).join('\n\n');
+}
+function peganganDoc(p, a, opt={}){
+  const s = p.sambutan || {}, img = opt.word ? '' : `<img src="${EMBLEM_HD}" alt="" style="width:54px;height:54px">`;
+  const hl = (p.highlight || []).map(h => `<div class="hl ${h.penting ? 'pt' : ''}"><div class="hl-l">${esc(h.label)}${h.penting ? ' <span class="tag">PENTING</span>' : ''}</div><div class="hl-v">${tandaIsi(h.isi)}</div></div>`).join('');
+  const naskah = naskahTeks(p).split(/\n{2,}/).map(par => `<p>${tandaIsi(par).replace(/\n/g, '<br>')}</p>`).join('');
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Berkas Pegangan — ${esc(a.title)}</title><style>
+  @page{size:A4;margin:15mm 15mm 16mm}
+  body{font-family:'Segoe UI',Calibri,Arial,sans-serif;color:#15202B;font-size:10.5pt;line-height:1.5;margin:0;padding:${opt.preview ? '18px 22px' : '0'}}
+  .bar{height:6px;background:linear-gradient(90deg,#0876B9 72%,#EF592F 72%);margin-bottom:14px}
+  .hd{display:flex;gap:14px;align-items:center;border-bottom:1px solid #CBD5E1;padding-bottom:12px;margin-bottom:14px}
+  .eyebrow{font-size:8.5pt;letter-spacing:.14em;font-weight:700;color:#EF592F}
+  h1{font-size:18pt;color:#0A2F4E;margin:2px 0 4px;line-height:1.2}
+  .chip{display:inline-block;background:#FEF1EC;color:#C2410C;font-weight:700;font-size:9pt;padding:2px 10px;border-radius:20px;margin-right:6px}
+  .chip.b{background:#EBF5FC;color:#0876B9}
+  h2{font-size:11.5pt;color:#0876B9;margin:18px 0 8px;padding-left:9px;border-left:4px solid #0876B9;page-break-after:avoid}
+  .lead{background:#F1F5F9;border-radius:10px;padding:10px 14px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .hl{border:1px solid #E2E8F0;border-radius:9px;padding:7px 11px;page-break-inside:avoid}
+  .hl.pt{border-color:#F5B49E;background:#FFF7F3;border-left:4px solid #EF592F}
+  .hl-l{font-size:8.5pt;text-transform:uppercase;letter-spacing:.06em;color:#64748B;font-weight:700}
+  .hl-v{font-weight:600;color:#0A2F4E}
+  .tag{background:#EF592F;color:#fff;border-radius:4px;padding:0 5px;font-size:7pt;letter-spacing:.08em;margin-left:4px}
+  table{width:100%;border-collapse:collapse}td{padding:6px 8px;border-bottom:1px solid #E2E8F0;vertical-align:top}
+  td.w{width:70px;font-weight:700;color:#0876B9;white-space:nowrap}
+  ol.kunci{list-style:none;padding:0;margin:0;counter-reset:k}ol.kunci li{counter-increment:k;position:relative;padding:5px 0 5px 34px}
+  ol.kunci li:before{content:counter(k);position:absolute;left:0;top:4px;width:23px;height:23px;border-radius:50%;background:#0876B9;color:#fff;font-weight:700;text-align:center;line-height:23px;font-size:9.5pt}
+  .naskah{page-break-before:always}
+  .naskah .teks{font-family:Georgia,'Times New Roman',serif;font-size:14pt;line-height:1.9;text-align:justify}
+  .naskah .teks p{margin:0 0 14px}
+  .meta-n{font-size:9pt;color:#64748B;margin-bottom:12px}
+  mark{background:#FEF08A;color:#713F12;padding:0 2px;border-radius:3px}
+  .cek li{list-style:none;margin:4px 0}.cek{padding-left:2px}.cek li:before{content:'☐  ';color:#0876B9;font-weight:700}
+  .warn{background:#FFFBEB;border:1px solid #FCD34D;border-radius:10px;padding:8px 14px}
+  .qa{border-left:3px solid #CBD5E1;padding:2px 0 2px 10px;margin:8px 0;page-break-inside:avoid}
+  .sl{border:1px solid #E2E8F0;border-radius:8px;padding:7px 11px;margin:6px 0;page-break-inside:avoid}
+  .ft{margin-top:22px;border-top:1px solid #CBD5E1;padding-top:6px;font-size:8pt;color:#64748B}
+  </style></head><body>
+  <div class="bar"></div>
+  <div class="hd">${img}<div><div class="eyebrow">BERKAS PEGANGAN TUGAS · WAKIL REKTOR BIDANG KEMAHASISWAAN</div><h1>${esc(a.title)}</h1>
+    <span class="chip">${esc(p.peran || PERAN_WR[peranWR(a)].label)}</span><span class="chip b">${esc(fmtD(a.date))} · ${esc(timeStr(a))}</span></div></div>
+  <div class="lead"><b>Ringkasan.</b> ${tandaIsi(p.ringkasan)}${p.tujuan ? `<br><b>Tujuan kehadiran.</b> ${tandaIsi(p.tujuan)}` : ''}</div>
+  <h2>Informasi Penting</h2><div class="grid">${hl}</div>
+  ${(p.rundown || []).length ? `<h2>Susunan Acara</h2><table>${p.rundown.map(r => `<tr><td class="w">${esc(r.waktu)}</td><td>${tandaIsi(r.kegiatan)}</td></tr>`).join('')}</table>` : ''}
+  ${(p.poin_kunci || []).length ? `<h2>Pesan Kunci yang Disampaikan</h2><ol class="kunci">${p.poin_kunci.map(x => `<li>${tandaIsi(x)}</li>`).join('')}</ol>` : ''}
+  ${(p.checklist || []).length ? `<h2>Checklist Sebelum Berangkat</h2><ul class="cek">${p.checklist.map(x => `<li>${tandaIsi(x)}</li>`).join('')}</ul>` : ''}
+  ${(p.perlu_konfirmasi || []).length ? `<h2>Perlu Dikonfirmasi ke Panitia</h2><div class="warn"><ul style="margin:4px 0;padding-left:18px">${p.perlu_konfirmasi.map(x => `<li>${tandaIsi(x)}</li>`).join('')}</ul></div>` : ''}
+  ${(p.antisipasi || []).length ? `<h2>Antisipasi Pertanyaan</h2>${p.antisipasi.map(q => `<div class="qa"><b>${tandaIsi(q.pertanyaan)}</b><br>${tandaIsi(q.jawaban)}</div>`).join('')}` : ''}
+  ${(p.slides || []).length ? `<h2>Ringkasan Slide</h2>${p.slides.map((x, i) => `<div class="sl"><b>${i + 1}. ${esc(x.judul)}</b> — ${(x.poin || []).map(tandaIsi).join(' · ')}${x.catatan ? `<div style="font-size:9pt;color:#64748B">Catatan: ${tandaIsi(x.catatan)}</div>` : ''}</div>`).join('')}` : ''}
+  <div class="naskah"><div class="bar"></div><div class="eyebrow">NASKAH ${esc((p.peran || 'sambutan').toUpperCase())}</div><h1>${esc(s.judul || a.title)}</h1>
+    <div class="meta-n">Perkiraan durasi ± ${esc(s.durasi_menit || '-')} menit · Bagian bertanda <mark>[isi: …]</mark> perlu dilengkapi sebelum dibacakan.</div>
+    <div class="teks">${naskah}</div></div>
+  <div class="ft">Disiapkan ${p.engine === 'ai' ? 'dengan bantuan AI (Claude)' : 'otomatis dari template'} oleh ${esc(p.generatedBy || '-')}, ${fmtDT(p.updatedAt || p.generatedAt)}. Draf — periksa kembali sebelum digunakan. Sistem Agenda &amp; Layanan Wakil Rektor Bidang Kemahasiswaan, Universitas Esa Unggul.</div>
+  </body></html>`;
+}
+function slideData(p, a){
+  const s = p.sambutan || {};
+  return {cover:{judul:a.title, sub:p.peran || PERAN_WR[peranWR(a)].label, info:`${fmtD(a.date)} · ${a.mode === 'Daring' ? 'Daring' : (a.location || '')}`}, isi:(p.slides || []), nama:(S().users.find(u => u.role === 'warek') || {}).name || 'Wakil Rektor Bidang Kemahasiswaan', durasi:s.durasi_menit};
+}
+function slidesDoc(p, a, opt={}){
+  const d = slideData(p, a), n = d.isi.length + 2;
+  const foot = i => `<div class="sf"><img src="${EMBLEM_HD}" alt=""><span>Universitas Esa Unggul · ${esc(a.title)}</span><b>${i}/${n}</b></div>`;
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>Slide — ${esc(a.title)}</title><style>
+  @page{size:254mm 142.875mm;margin:0}
+  body{margin:0;font-family:'Segoe UI',Calibri,Arial,sans-serif;background:${opt.preview ? '#E2E8F0' : '#fff'};${opt.preview ? 'padding:14px' : ''}}
+  .s{width:254mm;height:142.875mm;position:relative;overflow:hidden;background:#fff;page-break-after:always;box-sizing:border-box;${opt.preview ? 'margin:0 auto 14px;box-shadow:0 2px 10px rgba(0,0,0,.15);transform-origin:top left' : ''}}
+  .cv{background:linear-gradient(125deg,#0A2F4E 0%,#0876B9 100%);color:#fff;padding:20mm 18mm}
+  .cv .acc{position:absolute;right:-48mm;top:-52mm;width:105mm;height:105mm;border-radius:50%;border:14mm solid rgba(239,89,47,.85)}
+  .cv img{width:22mm;height:22mm;background:#fff;border-radius:50%;padding:2mm}
+  .cv .ey{margin-top:10mm;font-size:12pt;letter-spacing:.2em;font-weight:700;color:#FDBA9F}
+  .cv h1{font-size:28pt;line-height:1.15;margin:3mm 0 5mm;max-width:172mm;position:relative}
+  .cv .in{font-size:13pt;opacity:.9}
+  .cv .nm{position:absolute;left:18mm;bottom:14mm;font-size:12pt;border-left:4px solid #EF592F;padding-left:4mm}
+  .ct{padding:14mm 18mm}
+  .ct h2{font-size:24pt;color:#0A2F4E;margin:0 0 3mm}
+  .ct .ln{width:30mm;height:5px;background:#EF592F;border-radius:3px;margin-bottom:8mm}
+  .ct ul{list-style:none;padding:0;margin:0}
+  .ct li{font-size:17pt;color:#1E293B;margin:0 0 5mm;padding-left:10mm;position:relative;line-height:1.3}
+  .ct li:before{content:'';position:absolute;left:0;top:3mm;width:4mm;height:4mm;background:#0876B9;border-radius:1mm}
+  .ct .side{position:absolute;right:0;top:0;bottom:0;width:7mm;background:linear-gradient(#0876B9 70%,#EF592F 70%)}
+  .sf{position:absolute;left:18mm;right:18mm;bottom:6mm;display:flex;align-items:center;gap:3mm;font-size:9pt;color:#64748B;border-top:1px solid #E2E8F0;padding-top:2.5mm}
+  .sf img{width:6mm;height:6mm}.sf b{margin-left:auto;color:#0876B9}
+  .cl{background:#0A2F4E;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+  .cl h1{font-size:40pt;margin:4mm 0}.cl p{font-size:13pt;opacity:.85;margin:0}
+  .cl .ln{width:40mm;height:5px;background:#EF592F;border-radius:3px}
+  mark{background:#FEF08A;color:#713F12;border-radius:3px;padding:0 2px}
+  </style></head><body>
+  <div class="s cv"><div class="acc"></div><img src="${EMBLEM_HD}" alt=""><div class="ey">${esc(d.cover.sub.toUpperCase())}</div><h1>${esc(d.cover.judul)}</h1><div class="in">${esc(d.cover.info)}</div><div class="nm"><b>${esc(d.nama)}</b><br>Wakil Rektor Bidang Kemahasiswaan · Universitas Esa Unggul</div></div>
+  ${d.isi.map((x, i) => `<div class="s ct"><div class="side"></div><h2>${esc(x.judul)}</h2><div class="ln"></div><ul>${(x.poin || []).map(q => `<li>${tandaIsi(q)}</li>`).join('')}</ul>${foot(i + 2)}</div>`).join('')}
+  <div class="s cl"><img src="${EMBLEM_HD}" alt="" style="width:20mm;height:20mm;background:#fff;border-radius:50%;padding:2mm"><h1>Terima Kasih</h1><div class="ln"></div><p style="margin-top:5mm">${esc(d.nama)} · Universitas Esa Unggul</p></div>
+  </body></html>`;
+}
+function cetakHtml(html){
+  const w = window.open('', '_blank'); if (!w) { toast('Izinkan pop-up untuk mencetak.', 'warn'); return; }
+  w.document.open(); w.document.write(html); w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch(e){} }, 700);
+}
+function unduhBlob(blob, name){ const u = URL.createObjectURL(blob), el = document.createElement('a'); el.href = u; el.download = name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+const namaBerkas = (pre, a) => `${pre} - ${a.title}`.replace(/[\\/:*?"<>|#%]+/g, ' ').replace(/\s+/g, ' ').slice(0, 100);
+function unduhWordPegangan(aid){
+  const a = S().agenda.find(x => x.id === aid), p = pgnOf(aid); if (!a || !p) return;
+  const html = peganganDoc(p, a, {word:true}).replace('<html lang="id">', '<html lang="id" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">');
+  unduhBlob(new Blob(['\ufeff', html], {type:'application/msword'}), namaBerkas('Berkas Pegangan', a) + '.doc');
+}
+async function unduhPptx(aid, btn){
+  const a = S().agenda.find(x => x.id === aid), p = pgnOf(aid); if (!a || !p) return;
+  await busy(btn, async () => {
+    const Pptx = await muatPptx(), d = slideData(p, a), x = new Pptx(); x.layout = 'LAYOUT_WIDE'; x.title = a.title; x.company = 'Universitas Esa Unggul';
+    const NAVY = '0A2F4E', BLUE = '0876B9', ORG = 'EF592F', bersih = t => String(t || '').replace(/\[isi:\s*([^\]]*)\]/g, '[$1]');
+    let s = x.addSlide(); s.background = {color:NAVY};
+    s.addShape(x.ShapeType.ellipse, {x:11.1, y:-2.2, w:4.2, h:4.2, line:{color:ORG, width:26}, fill:{type:'none'}});
+    s.addShape(x.ShapeType.rect, {x:0, y:0, w:0.18, h:7.5, fill:{color:BLUE}, line:{color:BLUE}});
+    s.addImage({data:EMBLEM_HD, x:0.8, y:0.7, w:0.95, h:0.95});
+    s.addText(d.cover.sub.toUpperCase(), {x:0.8, y:2.0, w:10, h:0.4, fontSize:14, bold:true, color:'FDBA9F', charSpacing:3});
+    s.addText(d.cover.judul, {x:0.8, y:2.45, w:9.6, h:1.9, fontSize:36, bold:true, color:'FFFFFF', valign:'top', fit:'shrink'});
+    s.addText(d.cover.info, {x:0.8, y:4.45, w:10, h:0.4, fontSize:15, color:'DCE7F1'});
+    s.addShape(x.ShapeType.rect, {x:0.8, y:5.85, w:0.07, h:0.75, fill:{color:ORG}, line:{color:ORG}});
+    s.addText([{text:d.nama, options:{bold:true, breakLine:true}}, {text:'Wakil Rektor Bidang Kemahasiswaan · Universitas Esa Unggul'}], {x:1.0, y:5.8, w:10, h:0.85, fontSize:14, color:'FFFFFF'});
+    s.addNotes(bersih((p.sambutan || {}).salam_pembuka));
+    d.isi.forEach((it, i) => {
+      const c = x.addSlide(); c.background = {color:'FFFFFF'};
+      c.addShape(x.ShapeType.rect, {x:13.05, y:0, w:0.28, h:5.25, fill:{color:BLUE}, line:{color:BLUE}});
+      c.addShape(x.ShapeType.rect, {x:13.05, y:5.25, w:0.28, h:2.25, fill:{color:ORG}, line:{color:ORG}});
+      c.addText(it.judul, {x:0.8, y:0.55, w:11.6, h:0.9, fontSize:30, bold:true, color:NAVY});
+      c.addShape(x.ShapeType.rect, {x:0.8, y:1.45, w:1.3, h:0.08, fill:{color:ORG}, line:{color:ORG}});
+      c.addText((it.poin || []).map(q => ({text:bersih(q), options:{bullet:{code:'25A0'}, breakLine:true, paraSpaceAfter:14}})), {x:0.8, y:1.85, w:11.6, h:4.6, fontSize:22, color:'1E293B', valign:'top', fit:'shrink'});
+      c.addImage({data:EMBLEM_HD, x:0.8, y:6.82, w:0.32, h:0.32});
+      c.addText(`Universitas Esa Unggul · ${a.title}`, {x:1.2, y:6.8, w:9.5, h:0.36, fontSize:10, color:'64748B'});
+      c.addText(`${i + 2}/${d.isi.length + 2}`, {x:11.2, y:6.8, w:1.3, h:0.36, fontSize:11, bold:true, color:BLUE, align:'right'});
+      if (it.catatan) c.addNotes(bersih(it.catatan));
+    });
+    s = x.addSlide(); s.background = {color:NAVY};
+    s.addImage({data:EMBLEM_HD, x:6.17, y:1.4, w:1.0, h:1.0});
+    s.addText('Terima Kasih', {x:0, y:2.7, w:13.33, h:1.2, fontSize:48, bold:true, color:'FFFFFF', align:'center'});
+    s.addShape(x.ShapeType.rect, {x:5.87, y:4.0, w:1.6, h:0.08, fill:{color:ORG}, line:{color:ORG}});
+    s.addText(`${d.nama} · Universitas Esa Unggul`, {x:0, y:4.3, w:13.33, h:0.5, fontSize:15, color:'DCE7F1', align:'center'});
+    s.addNotes(bersih((p.sambutan || {}).salam_penutup));
+    unduhBlob(await x.write({outputType:'blob'}), namaBerkas('Slide', a) + '.pptx');
+  });
+}
+function bukaPegangan(aid, tab){
+  const a = S().agenda.find(x => x.id === aid), p = pgnOf(aid); if (!a) return;
+  if (!p) { siapkanPegangan(aid); return; }
+  st.pgnTab = tab || st.pgnTab || 'doc';
+  const t = st.pgnTab, src = t === 'slide' ? slidesDoc(p, a, {preview:true}) : peganganDoc(p, a, {preview:true});
+  modal({size:'lg', title:'Berkas Pegangan Tugas', sub:`${esc(a.title)} · ${esc(p.peran || '')} · ${p.engine === 'ai' ? 'disusun AI (Claude)' : 'draf template'}${p.naskahEdit ? ' · naskah sudah disunting' : ''}`, body:`
+    <div class="tabs" style="margin-top:-4px">${[['doc','Berkas Pegangan & Naskah'],['slide',`Slide (${(p.slides||[]).length + 2})`]].map(([k,l]) => `<button class="${t===k?'on':''}" onclick="bukaPegangan('${aid}','${k}')">${l}</button>`).join('')}</div>
+    <div class="alert" style="margin:0 0 10px;background:#FFFBEB;border-color:#FCD34D">${ic('info')}<div class="small">Bagian bertanda <mark style="background:#FEF08A">[isi: …]</mark> perlu dilengkapi. Periksa nama pejabat, susunan acara, dan ketentuan pakaian sebelum digunakan.</div></div>
+    <iframe id="pgnFrame" title="Pratinjau" style="width:100%;height:62vh;border:1px solid var(--line);border-radius:12px;background:#fff"></iframe>`,
+    foot:`<button class="btn btn-ghost" onclick="siapkanPegangan('${aid}', this)">${ic('undo')}Susun Ulang</button><button class="btn btn-ghost" onclick="ubahNaskah('${aid}')">${ic('edit')}Ubah Naskah</button><span style="flex:1"></span>
+      ${t === 'slide' ? `<button class="btn btn-ghost" onclick="cetakHtml(slidesDoc(pgnOf('${aid}'), S().agenda.find(x=>x.id==='${aid}')))">${ic('printer')}Cetak / PDF</button><button class="btn btn-primary" onclick="unduhPptx('${aid}', this)">${ic('download')}Unduh PowerPoint</button>`
+        : `<button class="btn btn-ghost" onclick="unduhWordPegangan('${aid}')">${ic('download')}Unduh Word</button><button class="btn btn-primary" onclick="cetakHtml(peganganDoc(pgnOf('${aid}'), S().agenda.find(x=>x.id==='${aid}')))">${ic('printer')}Cetak / PDF</button>`}`});
+  const f = $('#pgnFrame'); if (f) f.srcdoc = src;
+}
+function ubahNaskah(aid){
+  const a = S().agenda.find(x => x.id === aid), p = pgnOf(aid); if (!a || !p) return;
+  modal({size:'lg', title:'Ubah Naskah', sub:esc(a.title), body:`<div class="small muted" style="margin-bottom:8px">Pisahkan paragraf dengan satu baris kosong. Hapus penanda [isi: …] setelah dilengkapi.</div>
+    <textarea class="input" id="nkTeks" style="min-height:52vh;font-family:Georgia,serif;font-size:15px;line-height:1.7">${esc(naskahTeks(p))}</textarea>`,
+    foot:`<button class="btn btn-ghost" onclick="bukaPegangan('${aid}','doc')">Batal</button>${p.naskahEdit ? `<button class="btn btn-ghost" onclick="simpanNaskah('${aid}', true)">${ic('undo')}Kembalikan Draf Asli</button>` : ''}<span style="flex:1"></span><button class="btn btn-primary" id="bNk" onclick="simpanNaskah('${aid}')">${ic('check')}Simpan Naskah</button>`});
+}
+async function simpanNaskah(aid, reset){
+  const p = pgnOf(aid); if (!p) return;
+  const t = reset ? '' : ($('#nkTeks').value || '').trim();
+  await busy('#bNk', async () => { p.naskahEdit = t; p.editedBy = me().name; await Api.save('pegangan', p); });
+  bukaPegangan(aid, 'doc'); toast(reset ? 'Naskah dikembalikan ke draf asli.' : 'Naskah disimpan.', 'success');
+}
+const PERAN_PEGANGAN = ['sambutan','pembicara','mengajar','juri','hadir','memimpin','audiensi','lainnya'];
+function peganganCard(){
+  const td = todayS(), lim = iso(addDays(parseD(td), 14));
+  const list = tugasAgenda().filter(t => t.key.startsWith('ag:') && !t.done && t.due <= lim && PERAN_PEGANGAN.includes(t.peran)).sort(taskSort);
+  if (!list.length) return '';
+  const siap = list.filter(t => pgnOf(t.agendaId)).length;
+  return `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>Berkas Pegangan Tugas Terjadwal</h3><span class="badge ${siap === list.length ? 'tone-green' : 'tone-orange'}">${siap}/${list.length} siap</span>
+    <div class="act">${siap < list.length ? `<button class="btn btn-sm btn-primary" onclick="siapkanSemuaPegangan(this)">${ic('file')}Siapkan semua yang belum</button>` : ''}</div></div>
+    <div class="card-b tk-list" style="padding-top:4px;padding-bottom:4px">${list.slice(0, 10).map(t => { const p = pgnOf(t.agendaId); return `<div class="li" style="align-items:center">
+      <div class="grow"><div class="li-title" style="font-weight:600">${esc(t.title)}</div><div class="meta"><span>${ic('clock')}${dueText(t)}</span>${p ? `<span class="badge tone-green">${p.engine === 'ai' ? 'Disusun AI' : 'Draf template'}</span>` : '<span class="badge tone-amber">Belum disiapkan</span>'}</div></div>
+      ${p ? `<button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${t.agendaId}','doc')">${ic('file')}Berkas</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${t.agendaId}','slide')">${ic('eye')}Slide</button>`
+        : `<button class="btn btn-sm btn-primary" onclick="siapkanPegangan('${t.agendaId}', this)">${ic('file')}Siapkan</button>`}</div>`; }).join('')}
+      ${list.length > 10 ? `<div class="xs muted" style="padding:8px 0">+${list.length - 10} tugas lain dalam 14 hari ke depan.</div>` : ''}</div></div>`;
 }
 const taskState = t => { const td = todayS(); if (t.done) return 'done'; if (!t.due) return 'nodate'; if (t.due < td) return 'late'; if (t.due === td) return 'today'; if (t.due === iso(addDays(parseD(td),1))) return 'tomorrow'; if (t.due <= iso(addDays(parseD(td),7))) return 'week'; return 'later'; };
 const taskReminding = t => !t.done && t.due && t.due <= iso(addDays(parseD(todayS()), Number(t.remind ?? 1)));
@@ -2031,7 +2327,7 @@ VIEWS.tasks = () => {
   const body = !shown.length ? emptyBox('checkc', tab==='done' ? 'Belum ada tugas selesai' : all.some(t=>!t.done) ? 'Tidak ada tugas yang cocok' : 'Semua tugas sudah selesai', tab==='done' ? 'Tugas yang dicentang selesai akan tercatat di sini.' : 'Tambahkan tindak lanjut dari agenda, hasil diskusi, atau notulen rapat.', `<button class="btn btn-primary" onclick="taskForm()">${ic('plus')}Tugas Baru</button>`)
     : (tab === 'aktif' || tab === 'semua') ? TASK_GROUPS.concat(tab==='semua'?[['done','Selesai','green']]:[]).map(([k,l,tone]) => { const g = shown.filter(t => taskState(t) === k); return g.length ? `<div class="tk-grp"><div class="tk-gh"><span class="badge tone-${tone}">${l}</span><span class="xs muted">${g.length} tugas</span></div>${g.map(t=>taskRow(t)).join('')}</div>` : ''; }).join('')
     : (tab === 'done' ? shown.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')) : shown).map(t=>taskRow(t)).join('');
-  return `<div class="stats" style="margin-bottom:16px">
+  return `${peganganCard()}<div class="stats" style="margin-bottom:16px">
       <div class="stat clickable" onclick="st.tkTab='late';render()"><div class="stat-l">Terlambat</div><div class="stat-v ${c.late?'tx-red':''}">${c.late}</div></div>
       <div class="stat clickable" onclick="st.tkTab='today';render()"><div class="stat-l">Jatuh tempo hari ini</div><div class="stat-v" ${c.today?'style="color:var(--orange)"':''}>${c.today}</div></div>
       <div class="stat clickable" onclick="st.tkTab='week';render()"><div class="stat-l">7 hari ke depan</div><div class="stat-v">${c.week}</div></div>

@@ -64,7 +64,7 @@ const KONFIG = {
 // ===========================================================
 
 const APP_TITLE = 'Agenda Wakil Rektor Bidang Kemahasiswaan — Universitas Esa Unggul';
-const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox', 'signatures', 'tasks'];
+const COLLECTIONS = ['users', 'slots', 'requests', 'agenda', 'documents', 'documentation', 'notifications', 'outbox', 'inbox', 'signatures', 'tasks', 'pegangan'];
 const STAFF = ['admin', 'warek'];
 const APPLICANT = ['dosen', 'mahasiswa', 'eksternal'];
 const PUBLIC_SETTINGS = ['warekName', 'office', 'serviceHours', 'minNoticeDays'];
@@ -617,6 +617,95 @@ function apiBuatBerita(token, dcmId) {
   let out;
   try { out = JSON.parse(txt); } catch (e) { throw new Error('Jawaban AI tidak dapat dibaca. Silakan coba lagi.'); }
   return Object.assign(out, { engine: 'ai', model: j.model || KONFIG.AI_MODEL, generatedAt: new Date().toISOString(), generatedBy: u.name });
+}
+
+/* ------------------------------ Berkas pegangan tugas WR (draf sambutan + slide) */
+const PEGANGAN_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['ringkasan', 'tujuan', 'highlight', 'rundown', 'poin_kunci', 'penghormatan', 'sambutan', 'slides', 'antisipasi', 'checklist', 'perlu_konfirmasi'],
+  properties: {
+    ringkasan: { type: 'string', description: 'Ringkasan kegiatan 2-3 kalimat: apa, siapa, untuk apa' },
+    tujuan: { type: 'string', description: 'Tujuan/hasil yang diharapkan dari kehadiran Wakil Rektor, 1-2 kalimat' },
+    highlight: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['label', 'isi', 'penting'], properties: { label: { type: 'string' }, isi: { type: 'string' }, penting: { type: 'boolean' } } }, description: '4-8 informasi kunci (waktu tiba, tempat, peran, durasi bicara, pakaian, kontak/PIC, dsb.). penting=true untuk yang wajib diperhatikan' },
+    rundown: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['waktu', 'kegiatan'], properties: { waktu: { type: 'string' }, kegiatan: { type: 'string' } } }, description: 'Perkiraan susunan acara dari sudut pandang WR; tandai yang perkiraan dengan "(perkiraan)"' },
+    poin_kunci: { type: 'array', items: { type: 'string' }, description: '3-5 pesan kunci yang perlu disampaikan WR' },
+    penghormatan: { type: 'array', items: { type: 'string' }, description: 'Urutan sapaan penghormatan pada pembukaan sambutan, dari yang paling dihormati' },
+    sambutan: {
+      type: 'object', additionalProperties: false, required: ['judul', 'durasi_menit', 'salam_pembuka', 'pembuka', 'isi', 'penutup', 'salam_penutup'],
+      properties: {
+        judul: { type: 'string' }, durasi_menit: { type: 'integer' },
+        salam_pembuka: { type: 'string', description: 'Salam pembuka lintas agama yang lazim di UEU' },
+        pembuka: { type: 'string', description: 'Paragraf pembuka: syukur, terima kasih, apresiasi' },
+        isi: { type: 'array', items: { type: 'string' }, description: 'Paragraf inti sesuai peran (sambutan/materi/arahan)' },
+        penutup: { type: 'string', description: 'Paragraf penutup; bila membuka acara, akhiri dengan kalimat pembukaan resmi' },
+        salam_penutup: { type: 'string' }
+      }
+    },
+    slides: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['judul', 'poin', 'catatan'], properties: { judul: { type: 'string' }, poin: { type: 'array', items: { type: 'string' } }, catatan: { type: 'string', description: 'Catatan pembicara' } } }, description: '5-8 slide isi (tanpa slide judul dan penutup), poin singkat maks. 12 kata' },
+    antisipasi: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['pertanyaan', 'jawaban'], properties: { pertanyaan: { type: 'string' }, jawaban: { type: 'string' } } }, description: '2-4 pertanyaan yang mungkin muncul dan arah jawabannya' },
+    checklist: { type: 'array', items: { type: 'string' }, description: 'Persiapan yang harus beres sebelum berangkat' },
+    perlu_konfirmasi: { type: 'array', items: { type: 'string' }, description: 'Informasi yang belum ada di data dan perlu dikonfirmasi ke panitia' }
+  }
+};
+const PEGANGAN_SISTEM = [
+  'Anda adalah staf ahli protokol dan penulis pidato untuk Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul (UEU), Jakarta.',
+  'Tugas Anda: menyiapkan berkas pegangan (briefing) dan draf naskah yang siap dibacakan untuk satu kegiatan yang terjadwal.',
+  'Aturan:',
+  '- Bahasa Indonesia baku, hangat, berwibawa, dan inspiratif; sesuai budaya akademik dan nilai UEU (unggul, berintegritas, peduli pengembangan karakter mahasiswa).',
+  '- Sesuaikan isi dengan PERAN WR: sambutan (singkat 5-7 menit, membuka acara bila diminta), pembicara/narasumber (materi terstruktur 15-30 menit), mengajar (pokok bahasan perkuliahan), juri (arahan dan kriteria), rapat (arahan pimpinan dan poin keputusan), menghadiri (sapaan singkat bila diminta).',
+  '- JANGAN mengarang fakta (nama pejabat, angka, tanggal, tempat). Bila tidak ada di data, tulis penanda [isi: ...] di naskah dan masukkan ke perlu_konfirmasi.',
+  '- Penghormatan memakai sebutan jabatan yang ada di data; tambahkan yang lazim (mis. "Bapak/Ibu pimpinan universitas", "para mahasiswa yang saya banggakan").',
+  '- Slide ringkas dan visual: judul pendek, maksimal 4 poin per slide.',
+  '- Isi semua kolom sesuai skema.'
+].join('\n');
+
+function peganganPrompt_(a, peran, wr) {
+  const L = function (k, v) { return v ? k + ': ' + String(v).slice(0, 3000) + '\n' : ''; };
+  const m = a.inboxId ? findById_('inbox', a.inboxId) : null;
+  const r = a.requestId ? findById_('requests', a.requestId) : null;
+  return 'DATA KEGIATAN\n' +
+    L('Nama kegiatan', a.title) + L('Tanggal', a.date) + L('Waktu', (a.start || '') + (a.end ? '–' + a.end : '') + ' WIB') +
+    L('Mode', a.mode) + L('Tempat', a.location) + L('Tautan daring', a.link) + L('Kategori', a.category) +
+    L('PERAN WAKIL REKTOR', peran) + L('Peserta / pihak terkait', a.attendees) + L('PIC', a.pic) +
+    L('Deskripsi', a.description) + L('Persiapan yang dicatat', (a.prep || []).map(function (x) { return x.text; }).join('; ')) +
+    (m ? L('Email undangan — dari', (m.fromName || '') + ' <' + (m.from || '') + '>') + L('Email undangan — perihal', m.subject) + L('Email undangan — isi', m.body) : '') +
+    (r ? L('Pengajuan — pemohon', r.applicant && (r.applicant.name + ', ' + (r.applicant.jabatan || r.applicant.role || '') + ' ' + (r.applicant.unit || ''))) + L('Pengajuan — keperluan', r.purpose) + L('Peran yang diminta', r.expectedRole) : '') +
+    L('Nama Wakil Rektor', wr.signName || KONFIG.WAREK_NAMA_TTD || wr.name) + L('Jabatan', wr.jabatan || 'Wakil Rektor Bidang Kemahasiswaan') +
+    '\nSusun berkas pegangan dan draf naskah untuk kegiatan di atas.';
+}
+/** Menyusun berkas pegangan + draf sambutan/slide dengan Claude untuk satu agenda. */
+function apiSiapkanPegangan(token, agendaId, peran) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const key = PropertiesService.getScriptProperties().getProperty('ANTHROPIC_API_KEY');
+  if (!key) throw new Error('Kunci AI belum dipasang. Tambahkan Script Property ANTHROPIC_API_KEY (lihat PANDUAN-PEMASANGAN.md).');
+  const a = findById_('agenda', agendaId);
+  if (!a) throw new Error('Agenda tidak ditemukan.');
+  const wr = readAll_('users').filter(function (x) { return x.role === 'warek'; })[0] || {};
+  const body = {
+    model: KONFIG.AI_MODEL, max_tokens: 16000, system: PEGANGAN_SISTEM,
+    output_config: { effort: KONFIG.AI_EFFORT || 'low', format: { type: 'json_schema', schema: PEGANGAN_SCHEMA } },
+    fallbacks: 'default',
+    messages: [{ role: 'user', content: [{ type: 'text', text: peganganPrompt_(a, String(peran || '').slice(0, 80), wr) }] }]
+  };
+  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    payload: JSON.stringify(body)
+  });
+  const code = res.getResponseCode();
+  let j = {};
+  try { j = JSON.parse(res.getContentText()); } catch (e) { /* bukan JSON */ }
+  if (code !== 200) throw new Error('Layanan AI menolak permintaan (' + code + '): ' + ((j.error && j.error.message) || 'coba lagi beberapa saat'));
+  if (j.stop_reason === 'refusal') throw new Error('AI tidak dapat menyusun berkas dari data ini.');
+  if (j.stop_reason === 'max_tokens') throw new Error('Jawaban AI terpotong. Silakan coba lagi.');
+  const txt = (j.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  let out;
+  try { out = JSON.parse(txt); } catch (e) { throw new Error('Jawaban AI tidak dapat dibaca. Silakan coba lagi.'); }
+  const now = new Date().toISOString();
+  const rec = Object.assign(out, { id: 'pgn_' + a.id, agendaId: a.id, peran: String(peran || ''), engine: 'ai', model: j.model || KONFIG.AI_MODEL, generatedAt: now, generatedBy: u.name, naskahEdit: '', createdAt: now, updatedAt: now });
+  upsert_('pegangan', rec);
+  return rec;
 }
 
 /** Simpan naskah berita (HTML siap tempel + PDF) ke folder kegiatan di Drive dokumentasi. */
