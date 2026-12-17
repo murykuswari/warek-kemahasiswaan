@@ -104,6 +104,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .card-h h3{margin:0;font-size:14.5px;font-weight:800}
 .card-h .sub{font-size:12px;color:var(--muted);font-weight:500}
 .card-h .act{margin-left:auto;display:flex;gap:8px}
+.card-h{flex-wrap:wrap;row-gap:8px}.card-h h3{min-width:0;flex:0 1 auto}.card-h .sub{white-space:nowrap}.card-h .act{flex-wrap:wrap;justify-content:flex-end}
+.mi .li{min-width:0}.mi .li .btn{flex:none}
 .card-b{padding:16px 18px}
 .grid{display:grid;gap:18px}
 .g-4{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -111,6 +113,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke
 .g-2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .g-main{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
 .stack{display:flex;flex-direction:column;gap:18px}
+.mason{display:grid;gap:18px;align-items:start}.mason>.mi+.mi{margin-top:0}.mcol{display:flex;flex-direction:column;gap:18px;min-width:0}.mi{min-width:0}.mi>.card{margin:0!important}
 .row{display:flex;align-items:center;gap:10px}
 .wrap{flex-wrap:wrap}
 .muted{color:var(--muted)}
@@ -448,7 +451,15 @@ textarea.input{min-height:90px;resize:vertical}
   .pop{position:fixed;left:10px;right:10px;top:70px;width:auto}
   .toasts{left:12px;right:12px;bottom:12px}.toast{max-width:none}
 }
-@media (max-width:560px){.g-4{grid-template-columns:1fr}.demo-grid{grid-template-columns:1fr}}
+@media (max-width:560px){
+  .demo-grid{grid-template-columns:1fr}
+  .g-4{grid-template-columns:1fr 1fr;gap:10px}
+  .kpi{padding:12px;gap:10px;flex-direction:column}.kpi .ic{width:34px;height:34px;border-radius:9px}.kpi .ic svg{width:17px;height:17px}.kpi .v{font-size:22px}.kpi .l{font-size:12px;line-height:1.3}.kpi .t{font-size:11px}
+  .hero{padding:18px 16px;border-radius:14px}.hero h2{font-size:18px}.hero p{font-size:13.5px}.hero:after{width:150px;height:150px;right:-60px;top:-70px;border-width:22px}
+  .hero .acts{width:100%;flex-wrap:wrap}.hero .acts .btn{flex:1 1 140px;justify-content:center}
+  .card-h{padding:14px}.card-b{padding-left:14px;padding-right:14px}
+  .content{padding:14px 10px 40px}
+}
 @media print{
   .side,.top,.toolbar,.no-print,.modal-f,.modal-h .x{display:none!important}
   .app{display:block}.content{padding:0}body{background:#fff}
@@ -1071,7 +1082,8 @@ function go(r){ st.route = r; st.notifOpen = false; closeSide(); setHash(r); ren
 window.addEventListener('hashchange', () => { const cek = /^#cek(?:\/(.*))?$/.exec(location.hash); if (cek) { const c = decodeURIComponent(cek[1]||''); if (!st.vpage || !st.vstate || st.vstate.code !== c) openVerify(c); return; } if (st.vpage) { st.vpage = false; render(); } const r = hashRoute(); if (r && r !== st.route && TITLES[r]) { st.route = r; render(); } });
 
 /* ---------- Render ---------- */
-function render(){
+function render(){ _render(); requestAnimationFrame(tataMason); }
+function _render(){
   const root = $('#root');
   if (st.vpage) { root.innerHTML = viewVerify(); return; }
   if (!me()) { root.innerHTML = viewLogin(); return; }
@@ -1380,31 +1392,43 @@ function homeStaff(){
     ${isWarek() ? kpi('inbox','purple', pendingWR.length, 'Menunggu keputusan Anda', 'Diteruskan oleh admin', "go('requests')") : kpi('inbox','orange', pendingAdm.length, 'Pengajuan perlu verifikasi', `${pendingWR.length} menunggu keputusan WR`, "go('requests')")}
     ${kpi('pen','amber', docsWait.length, 'Berkas menunggu TTD', docsWait.filter(d=>d.deadline && d.deadline<=t).length + ' jatuh tempo hari ini', "go('documents')")}
   </div>
-  <div class="grid g-main">
-    <div class="stack">
-      <div class="card"><div class="card-h"><h3>Agenda Hari Ini</h3><span class="sub">${fmtD(t,{short:true})}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('agenda')">Semua agenda</button></div></div>
-        <div class="card-b" style="padding-top:4px;padding-bottom:4px">${todays.length ? `<ul class="tl">${todays.map(a=>agendaRow(a)).join('')}</ul>` : emptyBox('cal','Tidak ada agenda hari ini','Gunakan waktu kosong untuk menindaklanjuti berkas dan pengajuan.')}</div></div>
-      <div class="card"><div class="card-h"><h3>7 Hari ke Depan</h3><span class="sub">${next7.length} agenda</span></div>
-        <div class="card-b">${next7.length ? groupByDay(next7) : emptyBox('cal','Belum ada agenda','Agenda yang disetujui akan muncul di sini.')}</div></div>
-      ${riwayatCard(S().requests, true)}
-    </div>
-    <div class="stack">
-      ${homeTasksCard()}${peganganCard()}
-      ${isWarek() ? `<div class="card"><div class="card-h"><h3>Perlu Keputusan Anda</h3><span class="badge tone-purple">${pendingWR.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+  ${mason([
+    `<div class="card"><div class="card-h"><h3>Agenda Hari Ini</h3><span class="sub">${fmtD(t,{short:true})}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('agenda')">Semua agenda</button></div></div>
+<div class="card-b" style="padding-top:4px;padding-bottom:4px">${todays.length ? `<ul class="tl">${todays.map(a=>agendaRow(a)).join('')}</ul>` : emptyBox('cal','Tidak ada agenda hari ini','Gunakan waktu kosong untuk menindaklanjuti berkas dan pengajuan.')}</div></div>`,
+    homeTasksCard(),
+    isWarek() ? `<div class="card"><div class="card-h"><h3>Perlu Keputusan Anda</h3><span class="badge tone-purple">${pendingWR.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
         ${pendingWR.length ? pendingWR.map(r => reqMini(r)).join('') : emptyBox('checkc','Semua sudah diputuskan','Pengajuan yang diteruskan admin akan tampil di sini.')}</div></div>`
       : `<div class="card"><div class="card-h"><h3>Antrian Verifikasi</h3><span class="badge tone-orange">${pendingAdm.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('requests')">Kelola</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
-        ${pendingAdm.length ? pendingAdm.slice(0,5).map(r => reqMini(r)).join('') : emptyBox('checkc','Antrian kosong','Tidak ada pengajuan baru.')}</div></div>`}
-      <div class="card"><div class="card-h"><h3>Email Masuk: Undangan & TTD</h3><span class="badge tone-${inbNew.length?'orange':'gray'}">${inbNew.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('inbox')">Validasi</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
-        ${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${m.kind==='ttd' ? ic('pen')+'Permintaan TTD · '+(m.attachments||[]).length+' berkas' : ic('cal')+(m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca')}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>
-      <div class="card"><div class="card-h"><h3>Berkas Menunggu Tanda Tangan</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('documents')">Lihat</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
-        ${docsWait.length ? docsWait.slice(0,5).map(d => `<div class="li clickable" onclick="docDetail('${d.id}')"><div class="kpi" style="padding:0"><div class="ic tone-amber" style="width:34px;height:34px">${ic('file')}</div></div><div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${esc(d.from)}</span><span>${ic('clock')}${d.deadline? (d.deadline<t?'<b style="color:var(--red)">Lewat '+relDay(d.deadline)+'</b>': d.deadline===t?'<b style="color:var(--orange)">Hari ini</b>':relDay(d.deadline)):'Tanpa tenggat'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada berkas tertunda','Semua berkas sudah ditandatangani.')}</div></div>
-      ${isUtama() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
-        ${undoc.length ? agSorted(undoc).reverse().slice(0,4).map(a => `<div class="li"><div class="grow"><div class="li-title">${esc(a.title)}</div><div class="meta"><span>${relDay(a.date)}</span>${catChip(a.category)}</div></div><button class="btn btn-sm btn-ghost" onclick="dcmForm(null,'${a.id}')">${ic('camera')}Input</button></div>`).join('') : emptyBox('checkc','Semua terdokumentasi','Kegiatan yang sudah selesai telah memiliki dokumentasi.')}</div></div>` : ''}
-      <div class="card"><div class="card-h"><h3>Komposisi Kegiatan</h3><span class="sub">${MONTHS[parseD(t).getMonth()]} ${parseD(t).getFullYear()}</span></div><div class="card-b bars">
-        ${byCat.map(([k,v]) => `<div class="bi"><span>${CATS[k].label}</span><div class="bt"><span style="width:${v/maxCat*100}%;background:${CATS[k].color}"></span></div><b style="text-align:right">${v}</b></div>`).join('')}</div></div>
-    </div>
-  </div>`;
+        ${pendingAdm.length ? pendingAdm.slice(0,5).map(r => reqMini(r)).join('') : emptyBox('checkc','Antrian kosong','Tidak ada pengajuan baru.')}</div></div>`,
+    `<div class="card"><div class="card-h"><h3>Email Masuk: Undangan & TTD</h3><span class="badge tone-${inbNew.length?'orange':'gray'}">${inbNew.length}</span><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('inbox')">Validasi</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+${inbNew.length ? inbNew.slice(0,4).map(m => `<div class="li clickable" onclick="inboxDetail('${m.id}')"><div class="kpi" style="padding:0"><div class="ic tone-blue" style="width:34px;height:34px">${ic('mail')}</div></div><div class="grow"><div class="li-title">${esc(m.detected.title||m.subject)}</div><div class="meta"><span>${esc(m.fromName||m.from)}</span><span>${m.kind==='ttd' ? ic('pen')+'Permintaan TTD · '+(m.attachments||[]).length+' berkas' : ic('cal')+(m.detected.date ? fmtD(m.detected.date,{short:true})+(m.detected.start?', '+m.detected.start:'') : 'Tanggal belum terbaca')}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada undangan baru','Undangan yang masuk ke email Wakil Rektor akan muncul di sini untuk divalidasi.')}</div></div>`,
+    `<div class="card"><div class="card-h"><h3>Berkas Menunggu Tanda Tangan</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('documents')">Lihat</button></div></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+${docsWait.length ? docsWait.slice(0,5).map(d => `<div class="li clickable" onclick="docDetail('${d.id}')"><div class="kpi" style="padding:0"><div class="ic tone-amber" style="width:34px;height:34px">${ic('file')}</div></div><div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${esc(d.from)}</span><span>${ic('clock')}${d.deadline? (d.deadline<t?'<b style="color:var(--red)">Lewat '+relDay(d.deadline)+'</b>': d.deadline===t?'<b style="color:var(--orange)">Hari ini</b>':relDay(d.deadline)):'Tanpa tenggat'}</span></div></div></div>`).join('') : emptyBox('checkc','Tidak ada berkas tertunda','Semua berkas sudah ditandatangani.')}</div></div>`,
+    `<div class="card"><div class="card-h"><h3>7 Hari ke Depan</h3><span class="sub">${next7.length} agenda</span></div>
+<div class="card-b">${next7.length ? groupByDay(next7.slice(0,8)) + (next7.length > 8 ? `<div class="xs muted" style="padding-top:8px">+${next7.length-8} agenda lain · <a style="cursor:pointer;font-weight:600" onclick="go('agenda')">lihat semua</a></div>` : '') : emptyBox('cal','Belum ada agenda','Agenda yang disetujui akan muncul di sini.')}</div></div>`,
+    peganganCard(5),
+    riwayatCard(S().requests, true),
+    isUtama() ? `<div class="card"><div class="card-h"><h3>Belum Didokumentasikan</h3><span class="badge tone-gray">${undoc.length}</span></div><div class="card-b" style="padding-top:4px;padding-bottom:4px">
+        ${undoc.length ? agSorted(undoc).reverse().slice(0,4).map(a => `<div class="li"><div class="grow"><div class="li-title">${esc(a.title)}</div><div class="meta"><span>${relDay(a.date)}</span>${catChip(a.category)}</div></div><button class="btn btn-sm btn-ghost" onclick="dcmForm(null,'${a.id}')">${ic('camera')}Input</button></div>`).join('') : emptyBox('checkc','Semua terdokumentasi','Kegiatan yang sudah selesai telah memiliki dokumentasi.')}</div></div>` : '',
+    `<div class="card"><div class="card-h"><h3>Komposisi Kegiatan</h3><span class="sub">${MONTHS[parseD(t).getMonth()]} ${parseD(t).getFullYear()}</span></div><div class="card-b bars">
+${byCat.map(([k,v]) => `<div class="bi"><span>${CATS[k].label}</span><div class="bt"><span style="width:${v/maxCat*100}%;background:${CATS[k].color}"></span></div><b style="text-align:right">${v}</b></div>`).join('')}</div></div>`
+  ])}`;
 }
+/* Tata letak kartu dinamis: kolom menyesuaikan lebar layar, kartu dibagi ke kolom terpendek agar seimbang */
+const mason = (cards, min = 340, max = 3) => `<div class="mason" data-min="${min}" data-max="${max}">${cards.filter(Boolean).map((h, i) => `<div class="mi" data-i="${i}">${h}</div>`).join('')}</div>`;
+function tataMason(){
+  document.querySelectorAll('.mason').forEach(m => {
+    const items = [...m.querySelectorAll('.mi')].filter(x => x.parentElement === m || x.parentElement.parentElement === m).sort((a, b) => a.dataset.i - b.dataset.i);
+    const gap = 18, w = m.clientWidth; if (!w) return;
+    const n = Math.max(1, Math.min(+(m.dataset.max || 3), Math.floor((w + gap) / (+(m.dataset.min || 340) + gap))));
+    const cols = Array.from({length:n}, () => { const c = document.createElement('div'); c.className = 'mcol'; return c; });
+    m.style.gridTemplateColumns = `repeat(${n},minmax(0,1fr))`;
+    m.replaceChildren(...cols);
+    const h = new Array(n).fill(0);
+    items.forEach(it => { const k = h.indexOf(Math.min(...h)); cols[k].appendChild(it); h[k] += it.offsetHeight + gap; });
+  });
+}
+let _tmTimer = 0; window.addEventListener('resize', () => { clearTimeout(_tmTimer); _tmTimer = setTimeout(tataMason, 120); });
 function kpi(icon, tone, v, l, t, onclick){ return `<div class="card kpi ${onclick?'clickable':''}" ${onclick?`onclick="${onclick}" role="button" tabindex="0"`:''}><div class="ic tone-${tone}">${ic(icon)}</div><div><div class="v">${v}</div><div class="l">${l}</div><div class="t">${t||''}</div></div></div>`; }
 function groupByDay(list){
   const g = {}; list.forEach(a => (g[a.date] = g[a.date] || []).push(a));
@@ -1449,20 +1473,17 @@ function homeApplicant(){
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(todayS())}</div><h2>Halo, ${esc(greetName(u))}</h2><p>Ajukan pertemuan dengan Wakil Rektor Bidang Kemahasiswaan, pantau status, dan terima konfirmasi langsung di email & Google Calendar Anda.</p></div>
     <div class="acts"><button class="btn btn-accent" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button></div></div>
   ${miss.length ? `<div class="alert warn">${ic('alert')}<div><b>Lengkapi biodata Anda terlebih dahulu.</b> Data yang belum diisi: ${miss.join(', ')}. Pengajuan hanya dapat dikirim jika biodata lengkap. <a onclick="go('profile')" style="cursor:pointer;font-weight:700">Lengkapi sekarang →</a></div></div>` : ''}
-  <div class="grid g-main">
-    <div class="stack">
-      <div class="card"><div class="card-h"><h3>Status Pengajuan Aktif</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('myreq')">Semua pengajuan</button></div></div>
+  ${mason([
+    `      <div class="card"><div class="card-h"><h3>Status Pengajuan Aktif</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('myreq')">Semua pengajuan</button></div></div>
         <div class="card-b">${active.length ? active.map(r => `<div class="li clickable" onclick="myReqDetail('${r.id}')" style="display:block">
           <div class="row"><span class="xs muted b">${esc(r.code)}</span>${catChip(r.category)}<span class="right">${badge(r.status, RSTAT)}</span></div>
           <div class="li-title" style="margin:6px 0 2px">${esc(r.title)}</div><div class="meta"><span>${ic('clock')}${reqWhen(r)}</span></div>
-          ${statusTrack(r)}</div>`).join('') : emptyBox('inbox','Belum ada pengajuan aktif','Mulai dengan memilih jadwal yang tersedia.', `<button class="btn btn-primary" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button>`)}</div></div>
-      ${suratSelesaiCard(mine)}
-      ${riwayatCard(mine, false)}
-    </div>
-    <div class="stack">
-      <div class="card"><div class="card-h"><h3>Slot Terdekat yang Tersedia</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('available')">Lihat semua</button></div></div>
-        <div class="card-b">${slots.length ? `<div class="slot-list" style="padding:0">${slots.map(s => `<div class="slot" onclick="startWizard({slotId:'${s.id}'})">${ic('clock')}${relDay(s.date)}, ${s.start}–${s.end}<small>${esc(s.mode)}</small></div>`).join('')}</div>` : emptyBox('grid','Belum ada slot dibuka','Anda tetap dapat mengusulkan waktu sendiri saat mengajukan.')}</div></div>
-      <div class="card"><div class="card-h"><h3>Alur Pengajuan</h3></div><div class="card-b small">
+          ${statusTrack(r)}</div>`).join('') : emptyBox('inbox','Belum ada pengajuan aktif','Mulai dengan memilih jadwal yang tersedia.', `<button class="btn btn-primary" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button>`)}</div></div>`,
+    `      <div class="card"><div class="card-h"><h3>Slot Terdekat yang Tersedia</h3><div class="act"><button class="btn btn-sm btn-ghost" onclick="go('available')">Lihat semua</button></div></div>
+        <div class="card-b">${slots.length ? `<div class="slot-list" style="padding:0">${slots.map(s => `<div class="slot" onclick="startWizard({slotId:'${s.id}'})">${ic('clock')}${relDay(s.date)}, ${s.start}–${s.end}<small>${esc(s.mode)}</small></div>`).join('')}</div>` : emptyBox('grid','Belum ada slot dibuka','Anda tetap dapat mengusulkan waktu sendiri saat mengajukan.')}</div></div>`,
+    suratSelesaiCard(mine),
+    riwayatCard(mine, false),
+    `      <div class="card"><div class="card-h"><h3>Alur Pengajuan</h3></div><div class="card-b small">
         <ol style="margin:0;padding-left:18px;line-height:1.9">
           <li>Lengkapi <b>biodata</b> (email aktif wajib).</li>
           <li>Pilih <b>jenis keperluan</b> & slot waktu kosong.</li>
@@ -1471,9 +1492,8 @@ function homeApplicant(){
           <li>Jika disetujui, Anda menerima <b>email konfirmasi</b> & undangan <b>Google Calendar</b>.</li>
         </ol>
         <div class="alert info" style="margin:14px 0 0">${ic('info')}<div>Jam layanan: <b>${esc(settings().serviceHours||'-')}</b><br>${esc(settings().office||'')}</div></div>
-      </div></div>
-    </div>
-  </div>`;
+      </div></div>`
+  ], 360, 2)}`;
 }
 function statusTrack(r){
   const steps = ['Diajukan','Verifikasi','Keputusan','Terjadwal'];
@@ -2241,18 +2261,18 @@ async function simpanNaskah(aid, reset){
   bukaPegangan(aid, 'doc'); toast(reset ? 'Naskah dikembalikan ke draf asli.' : 'Naskah disimpan.', 'success');
 }
 const PERAN_PEGANGAN = ['sambutan','pembicara','mengajar','juri','hadir','memimpin','audiensi','lainnya'];
-function peganganCard(){
+function peganganCard(max = 10){
   const td = todayS(), lim = iso(addDays(parseD(td), 14));
   const list = tugasAgenda().filter(t => t.key.startsWith('ag:') && !t.done && t.due <= lim && PERAN_PEGANGAN.includes(t.peran)).sort(taskSort);
   if (!list.length) return '';
   const siap = list.filter(t => pgnOf(t.agendaId)).length;
   return `<div class="card" style="margin-bottom:16px"><div class="card-h"><h3>Berkas Pegangan Tugas Terjadwal</h3><span class="badge ${siap === list.length ? 'tone-green' : 'tone-orange'}">${siap}/${list.length} siap</span>
     <div class="act">${siap < list.length ? `<button class="btn btn-sm btn-primary" onclick="siapkanSemuaPegangan(this)">${ic('file')}Siapkan semua yang belum</button>` : ''}</div></div>
-    <div class="card-b tk-list" style="padding-top:4px;padding-bottom:4px">${list.slice(0, 10).map(t => { const p = pgnOf(t.agendaId); return `<div class="li" style="align-items:center">
+    <div class="card-b tk-list" style="padding-top:4px;padding-bottom:4px">${list.slice(0, max).map(t => { const p = pgnOf(t.agendaId); return `<div class="li" style="align-items:center">
       <div class="grow"><div class="li-title" style="font-weight:600">${esc(t.title)}</div><div class="meta"><span>${ic('clock')}${dueText(t)}</span>${p ? `<span class="badge tone-green">${p.engine === 'ai' ? 'Disusun AI' : 'Draf template'}</span>` : '<span class="badge tone-amber">Belum disiapkan</span>'}</div></div>
       ${p ? `<button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${t.agendaId}','doc')">${ic('file')}Berkas</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${t.agendaId}','slide')">${ic('eye')}Slide</button>`
         : `<button class="btn btn-sm btn-primary" onclick="siapkanPegangan('${t.agendaId}', this)">${ic('file')}Siapkan</button>`}</div>`; }).join('')}
-      ${list.length > 10 ? `<div class="xs muted" style="padding:8px 0">+${list.length - 10} tugas lain dalam 14 hari ke depan.</div>` : ''}</div></div>`;
+      ${list.length > max ? `<div class="xs muted" style="padding:8px 0">+${list.length - max} tugas lain dalam 14 hari ke depan · <a style="cursor:pointer;font-weight:600" onclick="go('tasks')">lihat semua</a></div>` : ''}</div></div>`;
 }
 const taskState = t => { const td = todayS(); if (t.done) return 'done'; if (!t.due) return 'nodate'; if (t.due < td) return 'late'; if (t.due === td) return 'today'; if (t.due === iso(addDays(parseD(td),1))) return 'tomorrow'; if (t.due <= iso(addDays(parseD(td),7))) return 'week'; return 'later'; };
 const taskReminding = t => !t.done && t.due && t.due <= iso(addDays(parseD(todayS()), Number(t.remind ?? 1)));
@@ -3814,7 +3834,7 @@ function printReport(){
 VIEWS.users = () => {
   const q = st.userQ.toLowerCase(); const list = S().users.filter(u => !q || (u.name+u.email+u.unit).toLowerCase().includes(q)).sort((a,b) => Object.keys(ROLES).indexOf(a.role)-Object.keys(ROLES).indexOf(b.role) || a.name.localeCompare(b.name));
   return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari nama, email, unit…" value="${esc(st.userQ)}" oninput="st.userQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengguna"></div>
-    <div class="row small">${Object.entries(ROLES).map(([k,r])=>`<span class="badge tone-${r.tone}">${r.label}: ${S().users.filter(u=>u.role===k).length}</span>`).join('')}</div><div class="grow"></div><button class="btn btn-primary" onclick="userForm()">${ic('plus')}Tambah Pengguna</button></div>
+    <div class="row small wrap" style="gap:6px;min-width:0;flex:1 1 260px">${Object.entries(ROLES).map(([k,r])=>`<span class="badge tone-${r.tone}">${r.label}: ${S().users.filter(u=>u.role===k).length}</span>`).join('')}</div><div class="grow"></div><button class="btn btn-primary" onclick="userForm()">${ic('plus')}Tambah Pengguna</button></div>
   <div class="card"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Peran</th><th>Prodi / Biro / Instansi</th><th>Kontak</th><th>Pengajuan</th><th>Status</th></tr></thead><tbody>
   ${list.map(u => `<tr onclick="userForm('${u.id}')"><td><div class="row">${avatar(u.name,'sm',u.photo)}<div><div class="t1">${esc(u.name)}</div><div class="t2">${esc(u.jabatan||'')}</div></div></div></td><td onclick="event.stopPropagation()">${isUtama() && u.id !== me().id ? `<select class="input peran" aria-label="Peran ${esc(u.name)}" onchange="gantiPeran('${u.id}', this.value, this)">${Object.entries(ROLES).filter(([k]) => k !== 'warek' || u.role === 'warek').map(([k,r])=>`<option value="${k}" ${u.role===k?'selected':''}>${r.label}</option>`).join('')}</select>` : roleBadge(u.role)}</td><td class="small">${esc(u.unit||'-')}</td><td><div class="small">${esc(u.email)}</div><div class="t2">${esc(u.phone||'')}</div></td><td class="small">${S().requests.filter(r=>r.userId===u.id).length}</td><td>${u.active===false?'<span class="badge tone-gray">Nonaktif</span>':'<span class="badge dotted tone-green">Aktif</span>'}</td></tr>`).join('')}
   </tbody></table></div></div>`;
