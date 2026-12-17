@@ -722,6 +722,46 @@ const Api = {
     if (col === 'users' && DB.me && item.id === DB.me.id) DB.me = Object.assign(DB.me, item);
     return item;
   },
+  /* Ambil isi berkas (Drive / data URL) → {name, mime, b64} */
+  async ambilBerkas(f){
+    if (f.url && String(f.url).startsWith('data:')) { const [h, b64] = f.url.split(','); return {name:f.name, mime:(h.match(/data:([^;]+)/)||[])[1] || f.mime || 'application/octet-stream', b64}; }
+    if (!SERVER || !f.id) throw new Error('Berkas tidak tersedia secara digital.');
+    try { return await gs('apiAmbilBerkas', DB.token, f.id); }
+    catch(e){ if (/not found|apiAmbilBerkas/i.test(errMsg(e))) throw new Error('Fitur unduh berkas belum aktif di server. Perbarui Code.gs di Apps Script.'); throw e; }
+  },
+  async simpanArsip(name, mime, dataUrl){
+    if (!SERVER) { const b64 = dataUrl.split(',')[1]; return {name, mime, size: Math.round(b64.length*.75), url: dataUrl}; }
+    const r = await gs('apiUpload', DB.token, name, mime, dataUrl.split(',')[1], 'Arsip Berkas Bertanda Tangan');
+    return {name, mime, size:r.size, id:r.id, url:r.url};
+  },
+  async lembarPdf(s){
+    const qr = await qrPngDataUrl(verifyUrl(s.code), 300);
+    const html = `<html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif}${TTE_CSS}</style></head><body>${sheetHtml(s, qr, true)}</body></html>`;
+    if (!SERVER) return {name:`Lembar Pengesahan ${s.code}.html`, mime:'text/html', url:'data:text/html;base64,' + btoa(unescape(encodeURIComponent(html)))};
+    const pdf = await gs('apiSavePdf', DB.token, `Lembar Pengesahan ${s.code}`, html);
+    return {name:pdf.name, mime:'application/pdf', id:pdf.id, url:pdf.url};
+  },
+  async kirimBerkasTtd(docId){
+    const d = S().documents.find(x => x.id === docId);
+    if (SERVER) {
+      let r;
+      try { r = await gs('apiKirimBerkasTtd', DB.token, docId); }
+      catch(e){ if (/not found|apiKirimBerkasTtd/i.test(errMsg(e))) throw new Error('Fitur kirim berkas belum aktif di server. Perbarui Code.gs di Apps Script.'); throw e; }
+      if (r.request) { const i = S().requests.findIndex(x => x.id === r.request.id); if (i >= 0) S().requests[i] = r.request; }
+      if (r.doc) { const i = S().documents.findIndex(x => x.id === r.doc.id); if (i >= 0) S().documents[i] = r.doc; }
+      if (r.outbox) S().outbox.push(r.outbox);
+      return r;
+    }
+    /* Mode demo: perbarui pengajuan & catat email simulasi */
+    const rq = S().requests.find(x => x.id === d.requestId); if (!rq) throw new Error('Berkas ini tidak terkait pengajuan pemohon.');
+    const sig = S().signatures.find(x => x.id === d.tteId);
+    rq.signedFiles = (rq.signedFiles||[]).filter(x => x.docId !== d.id).concat([{docId:d.id, docTitle:d.title, code:sig?sig.code:'', signedAt:d.signedAt, files:d.signedFiles||[]}]);
+    if (!rq.needMeeting && rq.status === 'disetujui' && !S().documents.some(x => x.requestId === rq.id && x.status === 'menunggu')) { rq.status = 'selesai'; rq.history.push({at:nowISO(), by:me().name, action:'Berkas selesai ditandatangani & dikirim', note:''}); }
+    d.sentAt = nowISO(); d.sentTo = rq.applicant.email;
+    S().outbox.push({id:uid('mail'), to:rq.applicant.email, subject:`[Selesai] Berkas telah ditandatangani — ${d.title}`, html:'(simulasi)', at:nowISO(), mode:'simulasi', relatedId:rq.id, attachments:(d.signedFiles||[]).map(f=>f.name)});
+    S().notifications.push({id:uid('ntf'), userId:rq.userId, text:`Berkas "${d.title}" telah ditandatangani dan dikirim ke email Anda. Unduh di menu Pengajuan Saya.`, ref:rq.id, at:nowISO(), read:false});
+    persistLocal(); return {request:rq, doc:d};
+  },
   async simpanSpesimen(jenis, img){
     if (SERVER) {
       try { await gs('apiSimpanSpesimen', DB.token, jenis, img); }
@@ -1001,6 +1041,7 @@ const NAV = {
     {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
     {id:'slots', label:'Slot Ketersediaan', icon:'grid'},
     {id:'documents', label:'Berkas & Tanda Tangan', icon:'pen', count:()=>S().documents.filter(d=>d.status==='menunggu').length},
+    {id:'arsip', label:'Arsip Berkas TTD', icon:'file'},
     {id:'documentation', label:'Dokumentasi Kegiatan', icon:'camera'},
     {id:'verify', label:'Cek Keabsahan TTE', icon:'shield'},
     {sec:'Administrasi', admin:true},
@@ -1021,7 +1062,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {tasks:'Tugas & Tindak Lanjut', meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
+const TITLES = {tasks:'Tugas & Tindak Lanjut', meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', arsip:'Arsip Berkas Bertanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -1368,6 +1409,15 @@ function groupByDay(list){
   const g = {}; list.forEach(a => (g[a.date] = g[a.date] || []).push(a));
   return Object.entries(g).map(([d, arr]) => `<div class="daygroup">${['Hari ini','Besok'].includes(relDay(d)) ? relDay(d)+' · ' : ''}${fmtD(d,{short:true})}</div><ul class="tl">${arr.map(a=>agendaRow(a,{noPrep:true})).join('')}</ul>`).join('');
 }
+/* ---- Surat selesai ditandatangani (beranda pemohon) ---- */
+function suratSelesaiCard(mine){
+  const list = mine.filter(r => (r.signedFiles||[]).length).sort((a,b) => String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+  if (!list.length) return '';
+  return `<div class="card"><div class="card-h"><h3>Surat Selesai Ditandatangani</h3><span class="badge tone-green">${list.length}</span></div><div class="card-b">
+    ${list.map(r => `<div style="margin-bottom:12px"><div class="row wrap" style="gap:6px"><span class="xs muted b">${esc(r.code)}</span><b class="small">${esc(r.title)}</b><span class="right">${badge(r.status, RSTAT)}</span></div>
+      ${r.signedFiles.map(x => `<div style="margin-top:6px"><div class="xs" style="margin-bottom:4px">${ic('file')} ${esc(x.docTitle||'Berkas')}${x.code?` · <span class="muted">${esc(x.code)}</span>`:''}</div>${tombolBerkas(x.files)}</div>`).join('')}</div>`).join('')}
+    <div class="xs muted">Berkas juga sudah dikirim ke email Anda.</div></div></div>`;
+}
 /* ---- Riwayat pengajuan (beranda) ---- */
 const tglAkhir = r => { const h = (r.history||[]); return (h.length ? h[h.length-1].at : '') || r.updatedAt || r.createdAt || ''; };
 function riwayatCard(list, staff){
@@ -1405,6 +1455,7 @@ function homeApplicant(){
           <div class="row"><span class="xs muted b">${esc(r.code)}</span>${catChip(r.category)}<span class="right">${badge(r.status, RSTAT)}</span></div>
           <div class="li-title" style="margin:6px 0 2px">${esc(r.title)}</div><div class="meta"><span>${ic('clock')}${reqWhen(r)}</span></div>
           ${statusTrack(r)}</div>`).join('') : emptyBox('inbox','Belum ada pengajuan aktif','Mulai dengan memilih jadwal yang tersedia.', `<button class="btn btn-primary" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button>`)}</div></div>
+      ${suratSelesaiCard(mine)}
       ${riwayatCard(mine, false)}
     </div>
     <div class="stack">
@@ -2361,6 +2412,7 @@ function docDetail(id){
   modal({drawer:true, title:esc(d.title), sub:esc(d.type), body:`<div class="row wrap" style="margin-bottom:16px">${badge(d.status,DSTAT)}${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}</div>
     <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd><dt>Jenis tanda tangan</dt><dd>${SIGN_TYPES[signTypeOf(d)].label}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
     ${tteSection(d)}
+    ${(d.signedFiles||[]).length ? `<div class="sec" style="margin-top:18px"><h4>Berkas bertanda tangan</h4>${tombolBerkas(d.signedFiles)}${d.sentAt?`<div class="small muted" style="margin-top:6px">${ic('mail')}Dikirim ke ${esc(d.sentTo||'')} · ${fmtDT(d.sentAt)}</div>`:''}</div>` : ''}
     <div class="sec" style="margin-top:18px"><h4>Lampiran</h4>${(d.files||[]).length?filesList(d.files):'<div class="small muted">Berkas fisik / tanpa lampiran digital.</div>'}</div>`,
     foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isUtama()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
       : d.status==='ditandatangani' && isUtama() ? `<span style="flex:1"></span><button class="btn btn-ghost" onclick="pickedDoc('${d.id}')">${ic('check')}Tandai Sudah Diambil</button>` : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
@@ -2502,6 +2554,8 @@ function tteForm(ids, opt={}){
     ${one ? `<dl class="dl" style="margin-bottom:14px"><dt>Berkas</dt><dd>${esc(d.title)}</dd><dt>Jenis</dt><dd>${esc(d.type)}</dd><dt>Asal</dt><dd>${esc(d.from)}</dd><dt>Lampiran</dt><dd>${(d.files||[]).length ? (d.files||[]).map(f=>esc(f.name)).join(', ') : '<span class="muted">Tanpa lampiran digital</span>'}</dd></dl>`
       : `<div class="files" style="margin:0 0 14px">${docs.map(x=>`<div class="file">${ic('file')}<span class="nm">${esc(x.title)}</span><span class="xs muted">${(x.files||[]).length} lampiran</span></div>`).join('')}</div>`}
     <form id="fTte" onsubmit="event.preventDefault();doTte()">
+      <div class="field"><label>Jenis tanda tangan Wakil Rektor</label><select class="input" name="signType">${one ? '' : '<option value="">Sesuai pengaturan tiap berkas</option>'}${Object.entries(SIGN_TYPES).map(([k,t])=>`<option value="${k}" ${one && signTypeOf(d)===k?'selected':''}>${t.label}</option>`).join('')}</select><span class="hint">Tanda tangan dibubuhkan langsung pada berkas PDF/gambar (halaman terakhir, kanan bawah) dan disimpan di <b>Arsip Berkas TTD</b>.</span></div>
+      ${docs.some(x => x.requestId) ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" name="kirim" checked>Kirim berkas bertanda tangan ke email pemohon & tampilkan di dashboard pemohon</label>` : ''}
       <div class="field"><label>${one ? 'Nomor surat / dokumen' : 'Nomor surat / sertifikat (awalan)'}</label><input class="input" name="docNo" maxlength="80" value="${esc(one ? d.docNo||'' : '')}" placeholder="${one ? 'mis. 045/WR3/UEU/XII/2026' : 'mis. 101/SERT/WR3/XII/2026 → otomatis -001, -002, …'}"><span class="hint">Opsional, tampil di halaman verifikasi.${one?'':' Untuk beberapa berkas, nomor urut ditambahkan otomatis.'}</span></div>
       <div class="field"><label>Kata sandi akun Anda <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="current-password"><span class="hint">Konfirmasi bahwa Anda sendiri yang ${isAdmin()?'membubuhkan tanda tangan atas mandat Wakil Rektor':'menandatangani'}.</span></div>
       <label class="check"><input type="checkbox" name="agree">${isAdmin() ? 'Saya menyatakan dokumen ini telah diperiksa dan disetujui untuk disahkan atas nama Wakil Rektor Bidang Kemahasiswaan.' : 'Saya telah membaca dan menyetujui isi dokumen ini, serta membubuhkan tanda tangan elektronik sebagai pengganti tanda tangan basah.'}</label>
@@ -2512,12 +2566,18 @@ async function doTte(){
   const c = st.tteCtx; const f = formData('fTte');
   if (!markErr('fTte', f.pass ? {} : {pass:'Masukkan kata sandi.'})) return;
   if (!f.agree) { toast('Centang pernyataan persetujuan terlebih dahulu.', 'warn'); return; }
+  if (f.signType) {
+    const kurang = perluSpesimen(f.signType).filter(k => !spesimen()[k]);
+    if (kurang.length) { toast(`Spesimen ${kurang.map(k=>SPES_LABEL[k].toLowerCase()).join(' & ')} Wakil Rektor belum diunggah.`, 'warn'); return; }
+  }
   await busy('#bTte', async () => {
+    if (f.signType) for (const id of c.ids) { const d = S().documents.find(x => x.id === id); if (d && signTypeOf(d) !== f.signType) await Api.save('documents', {...d, signType:f.signType}); }
     const sigs = [];
     for (let i = 0; i < c.ids.length; i++){
       const no = c.ids.length > 1 && f.docNo ? `${f.docNo}-${String(i+1).padStart(3,'0')}` : f.docNo;
       const r = await Api.signTte(c.ids[i], f.pass, no);
-      sigs.push(r.sig); await afterSigned(r.doc, r.sig);
+      sigs.push(r.sig); const b = $('#bTte'); if (b) b.lastChild.textContent = ` Membubuhkan pada berkas ${i+1}/${c.ids.length}…`;
+      await afterSigned(r.doc, r.sig, {kirim: !!f.kirim});
     }
     tteResult(sigs.map(s=>s.id), c.inboxId);
   });
@@ -2616,6 +2676,106 @@ async function ttePngDataUrl(s){
   return c.toDataURL('image/png');
 }
 
+/* ===== Berkas bertanda tangan: bubuhkan TTE langsung pada PDF / gambar ===== */
+const PDFLIB_URL = window.PDFLIB_URL || 'https://warekesaunggul.com/lib/pdf-lib.min.js';
+function muatPdfLib(){
+  if (window.PDFLib) return Promise.resolve(window.PDFLib);
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = PDFLIB_URL; sc.onload = () => window.PDFLib ? res(window.PDFLib) : rej(new Error('Pustaka PDF gagal dimuat.')); sc.onerror = () => rej(new Error('Pustaka PDF gagal dimuat. Periksa koneksi internet.')); document.head.appendChild(sc); });
+}
+const b64Bytes = b64 => { const s = atob(b64), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
+const bytesB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
+const muatGambar = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Gambar gagal dimuat.')); i.src = src; });
+/* Cap tanda tangan (PNG transparan) sesuai jenis: QR / tanda tangan / + cap / paraf */
+async function capTtdPng(s){
+  const t = sigType(s);
+  if (t === 'qr') return ttePngDataUrl(s);
+  const sigImg = await muatGambar(await sigPngDataUrl(s));
+  if (t === 'paraf') return sigImg.src;
+  const W = Math.max(sigImg.width, 900), H = sigImg.height + 230, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = '#15202B'; g.font = '34px Arial'; g.fillText(s.signerTitle + ',', 10, 40);
+  g.drawImage(sigImg, 10, 50);
+  let y = 50 + sigImg.height + 50; g.font = 'bold 44px Arial'; g.fillStyle = '#0B2545'; g.fillText(s.signerName, 10, y);
+  const w = g.measureText(s.signerName).width; g.fillRect(10, y + 8, w, 3);
+  g.font = '26px monospace'; g.fillStyle = '#0876B9'; g.fillText(s.code, 10, y + 60);
+  return c.toDataURL('image/png');
+}
+const footerTtd = s => `Ditandatangani secara elektronik oleh ${s.signerName}, ${s.signerTitle} Universitas Esa Unggul, ${fmtDT(s.signedAt)} WIB. Kode ${s.code}. Cek keabsahan: ${verifyUrl(s.code)}`;
+async function bubuhkanPdf(b64, s){
+  const L = await muatPdfLib();
+  const pdf = await L.PDFDocument.load(b64Bytes(b64), {ignoreEncryption:true});
+  const capImg = await pdf.embedPng(b64Bytes((await capTtdPng(s)).split(',')[1]));
+  const font = await pdf.embedFont(L.StandardFonts.Helvetica);
+  const pages = pdf.getPages(), last = pages[pages.length - 1], {width, height} = last.getSize();
+  const lebar = Math.min(sigType(s) === 'paraf' ? 90 : 210, width * 0.38), tinggi = lebar * capImg.height / capImg.width;
+  last.drawImage(capImg, {x: width - lebar - 42, y: 40, width: lebar, height: tinggi});
+  const teks = footerTtd(s).replace(/[^\x20-\x7E]/g, ' ');
+  pages.forEach(pg => { const w = pg.getSize().width; let size = 6.5; while (font.widthOfTextAtSize(teks, size) > w - 40 && size > 4) size -= .25;
+    pg.drawText(teks, {x: 20, y: 12, size, font, color: L.rgb(0.39, 0.45, 0.55)}); });
+  return bytesB64(await pdf.save());
+}
+async function bubuhkanGambar(dataUrl, mime, s){
+  const img = await muatGambar(dataUrl), cap = await muatGambar(await capTtdPng(s));
+  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
+  const lebar = Math.min(c.width * (sigType(s) === 'paraf' ? .14 : .34), cap.width), tinggi = lebar * cap.height / cap.width, pad = c.width * .04;
+  g.drawImage(cap, c.width - lebar - pad, c.height - tinggi - pad * 1.2, lebar, tinggi);
+  const fs = Math.max(10, Math.round(c.width / 110)); g.font = fs + 'px Arial'; g.fillStyle = '#64748B'; g.fillText(footerTtd(s), pad * .5, c.height - fs * .6, c.width - pad);
+  return c.toDataURL(mime === 'image/png' ? 'image/png' : 'image/jpeg', .92);
+}
+/* Setelah TTE: buat berkas bertanda tangan untuk setiap lampiran, simpan ke arsip */
+async function prosesBerkasTtd(d, s){
+  const hasil = [];
+  for (const f of (d.files || [])) {
+    if (!f.id && !(f.url && String(f.url).startsWith('data:'))) continue;
+    const nama = String(f.name || 'berkas'), dasar = nama.replace(/\.[^.]+$/, '');
+    const isPdf = /\.pdf$/i.test(nama) || f.mime === 'application/pdf', isImg = /\.(jpe?g|png)$/i.test(nama) || /^image\/(jpeg|png)$/.test(f.mime || '');
+    if (!isPdf && !isImg) continue;
+    const b = await Api.ambilBerkas(f);
+    if (isPdf) hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.pdf`, 'application/pdf', 'data:application/pdf;base64,' + await bubuhkanPdf(b.b64, s)));
+    else { const mime = /png/i.test(b.mime) ? 'image/png' : 'image/jpeg'; hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.${mime === 'image/png' ? 'png' : 'jpg'}`, mime, await bubuhkanGambar(`data:${b.mime};base64,${b.b64}`, mime, s))); }
+  }
+  if (!hasil.length) hasil.push(await Api.lembarPdf(s));        /* tanpa PDF/gambar → lembar pengesahan */
+  d.signedFiles = hasil; d.signedFilesAt = nowISO();
+  await Api.save('documents', d);
+  return hasil;
+}
+/* Unduh / cetak berkas */
+async function berkasBlob(f){ const b = await Api.ambilBerkas(f); return {blob: new Blob([b64Bytes(b.b64)], {type: b.mime || 'application/octet-stream'}), name: b.name || f.name, mime: b.mime}; }
+async function unduhBerkas(btn, f){
+  await busy(btn, async () => { const {blob, name} = await berkasBlob(f); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); });
+}
+async function cetakBerkas(btn, f){
+  const w = window.open('', '_blank'); if (!w) { toast('Izinkan pop-up untuk mencetak, atau gunakan tombol Unduh.', 'warn'); return; }
+  w.document.write('<p style="font-family:Arial;padding:24px">Menyiapkan berkas untuk dicetak…</p>');
+  try { await busy(btn, async () => { const {blob, mime} = await berkasBlob(f); const url = URL.createObjectURL(blob);
+    if (/^image\//.test(mime)) { w.document.open(); w.document.write(`<html><body style="margin:0"><img src="${url}" style="width:100%" onload="setTimeout(function(){print()},300)"></body></html>`); w.document.close(); }
+    else w.location.href = url; }); }
+  catch(e){ w.close(); }
+}
+st.berkasReg = [];
+const regBerkas = f => { const key = f.id || f.url || f.name; let k = st.berkasReg.findIndex(x => (x.id || x.url || x.name) === key); if (k < 0) { st.berkasReg.push(f); k = st.berkasReg.length - 1; } return k; };
+function tombolBerkas(files, opt={}){
+  return `<div class="files" style="margin:0">${(files||[]).map(f => { const k = regBerkas(f); return `<div class="file">${ic('file')}<span class="nm">${esc(f.name)}</span><span class="xs muted">${f.size?fileSize(f.size):''}</span>
+    <button type="button" class="btn btn-sm btn-ghost" onclick="unduhBerkas(this, st.berkasReg[${k}])">${ic('download')}Unduh</button><button type="button" class="btn btn-sm btn-ghost" onclick="cetakBerkas(this, st.berkasReg[${k}])">${ic('printer')}Cetak</button></div>`; }).join('')}</div>`;
+}
+/* Arsip berkas TTD (admin & WR) */
+VIEWS.arsip = () => {
+  const q = (st.arsipQ||'').toLowerCase();
+  const list = S().documents.filter(d => ['ditandatangani','diambil'].includes(d.status)).filter(d => !q || (d.title + d.from + (d.tteCode||'') + (d.docNo||'')).toLowerCase().includes(q)).sort((a,b) => String(b.signedAt||'').localeCompare(String(a.signedAt||'')));
+  return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari judul, asal, nomor, kode TTE…" value="${esc(st.arsipQ||'')}" oninput="st.arsipQ=this.value;rerenderKeepFocus(this)" aria-label="Cari arsip"></div><div class="grow"></div><span class="small muted">${list.length} berkas</span></div>
+  <div class="card">${list.length ? list.map(d => { const r = d.requestId ? S().requests.find(x => x.id === d.requestId) : null; return `<div class="li" style="display:block;padding:14px 18px">
+    <div class="row wrap" style="gap:6px"><b>${esc(d.title)}</b><span class="badge tone-gray">${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span class="xs muted">${esc(d.tteCode)}</span>`:''}<span class="right small muted">${d.signedAt?fmtDT(d.signedAt):''}</span></div>
+    <div class="meta"><span>${esc(d.from||'-')}</span>${d.docNo?`<span>No. ${esc(d.docNo)}</span>`:''}${d.sentAt?`<span>${ic('mail')}Dikirim ke ${esc(d.sentTo||'pemohon')} · ${fmtDT(d.sentAt)}</span>`:''}</div>
+    <div style="margin-top:8px">${(d.signedFiles||[]).length ? tombolBerkas(d.signedFiles) : `<div class="small muted">Belum ada berkas bertanda tangan digital.${d.tteId && isUtama() ? ` <button class="btn btn-sm btn-ghost" onclick="buatUlangBerkas(this,'${d.id}')">${ic('pen')}Buat berkas bertanda tangan</button>` : ''}</div>`}</div>
+    ${r && (d.signedFiles||[]).length ? `<div style="margin-top:6px"><button class="btn btn-sm btn-ghost" onclick="kirimUlangBerkas(this,'${d.id}')">${ic('send')}${d.sentAt ? 'Kirim ulang' : 'Kirim'} ke ${esc(r.applicant.email)}</button></div>` : ''}
+  </div>`; }).join('') : emptyBox('file','Belum ada arsip','Berkas yang sudah ditandatangani akan tersimpan di sini.')}</div>`;
+};
+async function buatUlangBerkas(btn, id){
+  const d = S().documents.find(x => x.id === id), s = S().signatures.find(x => x.id === d.tteId); if (!s) return;
+  await busy(btn, async () => { await prosesBerkasTtd(d, s); render(); toast('Berkas bertanda tangan dibuat dan disimpan di arsip.'); });
+}
+async function kirimUlangBerkas(btn, id){ await busy(btn, async () => { const d = S().documents.find(x => x.id === id); await Api.kirimBerkasTtd(id); render(); toast(`Berkas dikirim ke ${d.sentTo || 'pemohon'}.`); }); }
+
 /* PNG spesimen (transparan) untuk ditempel di Word/PDF */
 async function sigPngDataUrl(s){
   const t = sigType(s), sp = spesimen(), load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
@@ -2690,9 +2850,16 @@ function viewVerify(){
   return `<div class="vpage"><header class="vtop"><img src="${LOGO}" alt="Universitas Esa Unggul"><div class="grow"></div><button class="btn btn-ghost btn-sm" onclick="closeVerify()">${ic('left')}${me()?'Kembali ke Dashboard':'Masuk ke Sistem'}</button></header>
     <main class="vmain"><div class="vtitle">${ic('shield')}<div><h1>Verifikasi Tanda Tangan Elektronik</h1><p>Wakil Rektor Bidang Kemahasiswaan · Universitas Esa Unggul</p></div></div>${verifyContent()}</main></div>`;
 }
-async function afterSigned(d, sig){
+async function afterSigned(d, sig, opt={}){
   const r = d.requestId ? S().requests.find(x=>x.id===d.requestId) : null;
-  if (r){
+  if (sig && opt.proses !== false){
+    try { await prosesBerkasTtd(d, sig); } catch(e){ toast('Tanda tangan tersimpan, tetapi berkas bertanda tangan gagal dibuat: ' + errMsg(e), 'warn'); }
+    if (r && opt.kirim !== false && (d.signedFiles||[]).length){
+      try { await Api.kirimBerkasTtd(d.id); toast(`Berkas bertanda tangan dikirim ke ${r.applicant.email}.`); render(); return; }
+      catch(e){ toast('Berkas bertanda tangan tersimpan di arsip, tetapi gagal dikirim: ' + errMsg(e), 'warn'); }
+    }
+  }
+  if (r && !(opt.kirim === false && sig)){
     await pushNotif(r.userId, `Berkas "${d.title}" telah ditandatangani${sig?` secara elektronik (kode ${sig.code})`:''} dan dapat diambil di Sekretariat Rektorat.`, r.id);
     try { await Api.notify({to:r.applicant.email, relatedId:r.id, subject:`[Selesai] Berkas telah ditandatangani — ${d.title}`, html:emailTpl({heading:'Berkas Telah Ditandatangani', tone:'#15925F', intro:`Yth. ${r.applicant.name}, berkas Anda telah ditandatangani oleh Wakil Rektor Bidang Kemahasiswaan${sig?' secara elektronik':''} dan dapat diambil di Sekretariat Rektorat pada jam kerja.`, rows:[['Kode pengajuan', r.code], ['Berkas', d.title], ['Kode verifikasi TTE', sig?sig.code:''], ['Tempat pengambilan', settings().office||'Sekretariat Rektorat']], cta: sig && SERVER ? {label:'Cek Keabsahan Tanda Tangan', url:verifyUrl(sig.code)} : null})}); } catch(e){}
     if (!r.needMeeting && r.status==='disetujui' && !S().documents.some(x => x.requestId===r.id && x.status==='menunggu')){ r.status='selesai'; r.history.push({at:nowISO(), by:me().name, action:'Berkas selesai ditandatangani', note:''}); await Api.save('requests', r); }
@@ -2755,7 +2922,7 @@ function replyComposer(inboxId, kind, ctx={}){
   const m = S().inbox.find(x => x.id === inboxId); if (!m) return;
   st.replyCtx = {inboxId, kind, sigIds:(ctx.sigs||[]).map(s=>s.id)};
   const subj = /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`;
-  const att = (ctx.sigs||[]).flatMap(s => [`Lembar Pengesahan ${s.code}.pdf`, `QR-TTE ${s.code}.png`]);
+  const att = (ctx.sigs||[]).flatMap(s => { const d = S().documents.find(x => x.id === s.docId); return d && (d.signedFiles||[]).length ? d.signedFiles.map(f => f.name) : [`Lembar Pengesahan ${s.code}.pdf`, `QR-TTE ${s.code}.png`]; });
   const heading = {ttd:'Balas & Kirim Dokumen Bertanda Tangan', 'ttd-kembali':'Balas: Dokumen Perlu Perbaikan', hadir:'Balas: Konfirmasi Kehadiran', umum:'Balas Email'}[kind] || 'Balas Email';
   modal({title:heading, sub:`Kepada: ${esc(m.fromName||'')} &lt;${esc(m.from)}&gt;`, size:'lg', body:`
     <div class="alert info">${ic('mail')}<div>Balasan dikirim dari <b>${INB_EMAIL}</b> sebagai <b>balasan pada percakapan email aslinya</b>. Draf disusun otomatis dengan bahasa formal sesuai pengirim (${addressOf(m).org?'instansi/organisasi':addressOf(m).student?'mahasiswa':'perorangan'}). Silakan periksa dan sunting bila perlu.</div></div>
@@ -2778,7 +2945,7 @@ async function sendReply(){
   await busy('#bRep', async () => {
     const sigs = c.sigIds.map(id => S().signatures.find(s => s.id === id)).filter(Boolean);
     const attachments = [];
-    if (SERVER) for (const s of sigs) attachments.push(...(await Api.tteFiles(s)));
+    if (SERVER) for (const s of sigs) { const d = S().documents.find(x => x.id === s.docId); if (d && (d.signedFiles||[]).some(f => f.id)) attachments.push(...d.signedFiles.filter(f => f.id).map(f => ({id:f.id, name:f.name, url:f.url}))); else attachments.push(...(await Api.tteFiles(s))); }
     else sigs.forEach(s => attachments.push({name:`Lembar Pengesahan ${s.code}.pdf`}, {name:`QR-TTE ${s.code}.png`}));
     const reply = {kind:c.kind, subject:f.subject, body:f.body, html:replyHtml(f.body), attachments, status: SERVER ? 'antre' : 'terkirim', queuedAt:nowISO(), queuedBy:me().name, sentAt: SERVER ? '' : nowISO()};
     const upd = {...m, reply};
@@ -3493,7 +3660,8 @@ function myReqDetail(id){
     ${r.status==='disetujui'?`<div class="alert ok" style="margin-top:16px">${ic('checkc')}<div><b>Jadwal dikonfirmasi.</b> ${r.date?`${fmtD(r.date)}, ${r.start}–${r.end} WIB${r.location?' · '+esc(r.location):''}`:'Berkas Anda sedang diproses.'}${r.link?`<br>Tautan: <a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.link)}</a>`:''}</div></div>`:''}
     ${r.adminNote && ['revisi','ditolak','disetujui'].includes(r.status)?`<div class="notebox" style="margin:16px 0"><b>Catatan admin:</b> ${esc(r.adminNote)}</div>`:'<div style="height:16px"></div>'}
     <div class="sec"><h4>Detail</h4><dl class="dl"><dt>Waktu</dt><dd>${reqWhen(r)}</dd><dt>Mode</dt><dd>${esc(r.mode||'-')}</dd>${r.location?`<dt>Lokasi</dt><dd>${esc(r.location)}</dd>`:''}<dt>Peserta</dt><dd>${esc(r.participants)} orang</dd><dt>Keperluan</dt><dd style="font-weight:500">${esc(r.purpose)}</dd></dl></div>
-    <div class="sec"><h4>Berkas</h4>${r.attachments.length?filesList(r.attachments):'<div class="small muted">Tidak ada berkas.</div>'}</div>
+    ${(r.signedFiles||[]).length ? `<div class="sec"><h4>Surat / berkas yang sudah ditandatangani</h4>${r.signedFiles.map(x => `<div class="small" style="margin:6px 0 4px"><b>${esc(x.docTitle)}</b>${x.code?` · <span class="muted">${esc(x.code)}</span>`:''}</div>${tombolBerkas(x.files)}`).join('')}</div>` : ''}
+    <div class="sec"><h4>Berkas</h4>${(r.attachments||[]).length?filesList(r.attachments):'<div class="small muted">Tidak ada berkas.</div>'}</div>
     <div class="sec"><h4>Riwayat</h4><ul class="hist">${r.history.map(h=>`<li><b>${esc(h.action)}</b><span class="muted">${fmtDT(h.at)}</span>${h.note?`<div>${esc(h.note)}</div>`:''}</li>`).join('')}</ul></div>`,
     foot: `${['menunggu','revisi'].includes(r.status)?`<button class="btn btn-danger" onclick="cancelMyReq('${r.id}')">${ic('x')}Batalkan Pengajuan</button>`:''}<span style="flex:1"></span>
       ${r.status==='revisi'?`<button class="btn btn-accent" onclick="closeModal();startWizard({},'${r.id}')">${ic('edit')}Perbaiki & Ajukan Ulang</button>`:''}

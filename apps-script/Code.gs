@@ -474,11 +474,12 @@ function apiSaveSettings(token, obj) {
   return saveSettings_(cur);
 }
 
-function apiUpload(token, name, mime, b64) {
+function apiUpload(token, name, mime, b64, folderName) {
   const u = me_(token);
   const bytes = Utilities.base64Decode(b64);
   if (bytes.length > 10 * 1024 * 1024) throw new Error('Ukuran berkas maksimal 10 MB.');
-  const root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
+  let root = DriveApp.getFolderById(PropertiesService.getScriptProperties().getProperty('FOLDER_ID'));
+  if (folderName && isStaff_(u)) root = subFolder_(root, String(folderName).replace(/[\\/:*?"<>|#%]+/g, ' ').trim().slice(0, 80) || 'Arsip');
   const sub = Utilities.formatDate(new Date(), TZ, 'yyyy-MM');
   const it = root.getFoldersByName(sub);
   const folder = it.hasNext() ? it.next() : root.createFolder(sub);
@@ -754,6 +755,85 @@ function apiNotify(token, msg) {
   };
   upsert_('outbox', rec);
   return rec;
+}
+
+/* ------------------------------------- Berkas bertanda tangan → pemohon */
+/** Ambil isi berkas Drive (base64) untuk diunduh/dicetak. Pemohon hanya berkas bertanda tangan miliknya. */
+function apiAmbilBerkas(token, fileId) {
+  const u = me_(token);
+  fileId = String(fileId || '');
+  if (!fileId) throw new Error('Berkas tidak valid.');
+  if (!isStaff_(u)) {
+    const boleh = readAll_('requests').some(function (r) {
+      return r.userId === u.id && (r.signedFiles || []).some(function (g) { return (g.files || []).some(function (f) { return f.id === fileId; }); });
+    });
+    if (!boleh) throw new Error('Akses ditolak.');
+  }
+  const file = DriveApp.getFileById(fileId);
+  if (file.getSize() > 15 * 1024 * 1024) throw new Error('Berkas terlalu besar untuk diunduh dari aplikasi (maks. 15 MB).');
+  const blob = file.getBlob();
+  return { name: file.getName(), mime: blob.getContentType() || 'application/octet-stream', b64: Utilities.base64Encode(blob.getBytes()) };
+}
+/** Kirim berkas bertanda tangan ke email pemohon, catat di pengajuan & arsip, tandai selesai. */
+function apiKirimBerkasTtd(token, docId) {
+  const u = me_(token);
+  if (!isStaff_(u)) throw new Error('Akses ditolak.');
+  const d = findById_('documents', docId);
+  if (!d) throw new Error('Berkas tidak ditemukan.');
+  if (d.status !== 'ditandatangani') throw new Error('Berkas belum ditandatangani.');
+  const r = d.requestId ? findById_('requests', d.requestId) : null;
+  if (!r) throw new Error('Berkas ini tidak terkait pengajuan pemohon.');
+  const to = String((r.applicant && r.applicant.email) || '').trim();
+  if (!emailOk_(to)) throw new Error('Email pemohon tidak valid.');
+  const files = (d.signedFiles || []).filter(function (f) { return f && f.id; });
+  if (!files.length) throw new Error('Belum ada berkas bertanda tangan untuk dikirim.');
+  const blobs = [];
+  let total = 0;
+  files.forEach(function (f) {
+    const b = DriveApp.getFileById(f.id).getBlob();
+    total += b.getBytes().length;
+    blobs.push(b.setName(f.name || b.getName()));
+  });
+  if (total > 20 * 1024 * 1024) throw new Error('Total lampiran melebihi 20 MB.');
+  const sig = d.tteId ? findById_('signatures', d.tteId) : null;
+  const code = (sig && sig.code) || d.tteCode || '';
+  const nama = (r.applicant && r.applicant.name) || 'Bapak/Ibu';
+  const subject = '[Selesai] Berkas telah ditandatangani — ' + String(d.title || '').slice(0, 180);
+  const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#222;line-height:1.6">' +
+    '<p>Yth. ' + esc_(nama) + ',</p>' +
+    '<p>Berkas yang Anda ajukan telah <b>ditandatangani</b> oleh Wakil Rektor Bidang Kemahasiswaan Universitas Esa Unggul.</p>' +
+    '<table style="border-collapse:collapse;font-size:14px">' +
+    '<tr><td style="padding:2px 12px 2px 0;color:#666">Perihal</td><td><b>' + esc_(d.title || '-') + '</b></td></tr>' +
+    (d.docNo ? '<tr><td style="padding:2px 12px 2px 0;color:#666">Nomor</td><td>' + esc_(d.docNo) + '</td></tr>' : '') +
+    (code ? '<tr><td style="padding:2px 12px 2px 0;color:#666">Kode TTE</td><td>' + esc_(code) + '</td></tr>' : '') +
+    '<tr><td style="padding:2px 12px 2px 0;color:#666">Tanggal</td><td>' + esc_(Utilities.formatDate(new Date(d.signedAt || new Date()), TZ, 'dd MMMM yyyy, HH:mm')) + ' WIB</td></tr>' +
+    '</table>' +
+    '<p>Berkas bertanda tangan terlampir pada email ini (' + blobs.length + ' berkas). Berkas juga dapat diunduh atau dicetak melalui menu <b>Pengajuan Saya</b> di aplikasi.</p>' +
+    (code ? '<p style="color:#666;font-size:12px">Keabsahan tanda tangan dapat diperiksa dengan kode di atas melalui menu Verifikasi TTE pada aplikasi.</p>' : '') +
+    '<p>Salam,<br>' + esc_(KONFIG.NAMA_PENGIRIM) + '</p></div>';
+  const opt = { to: to, subject: subject, htmlBody: html, name: KONFIG.NAMA_PENGIRIM, attachments: blobs };
+  if (KONFIG.REPLY_TO) opt.replyTo = KONFIG.REPLY_TO;
+  MailApp.sendEmail(opt);
+  const now = new Date().toISOString();
+  const rec = { id: 'mail_' + Utilities.getUuid().slice(0, 12), to: to, subject: subject, html: html.slice(0, 40000), at: now, mode: 'terkirim', relatedId: r.id, eventId: '', calendar: null, attachments: files.map(function (f) { return f.name; }) };
+  upsert_('outbox', rec);
+  const ringkas = files.map(function (f) { return { id: f.id, name: f.name, mime: f.mime || '', size: f.size || 0 }; });
+  r.signedFiles = (r.signedFiles || []).filter(function (x) { return x.docId !== d.id; })
+    .concat([{ docId: d.id, docTitle: d.title, code: code, signedAt: d.signedAt || now, files: ringkas }]);
+  r.history = r.history || [];
+  const masihMenunggu = readAll_('documents').some(function (x) { return x.requestId === r.id && x.id !== d.id && x.status === 'menunggu'; });
+  if (!r.needMeeting && r.status === 'disetujui' && !masihMenunggu) {
+    r.status = 'selesai';
+    r.history.push({ at: now, by: u.name, action: 'Berkas selesai ditandatangani & dikirim', note: '' });
+  } else {
+    r.history.push({ at: now, by: u.name, action: 'Berkas bertanda tangan dikirim ke email pemohon', note: d.title || '' });
+  }
+  r.updatedAt = now;
+  upsert_('requests', r);
+  if (r.userId) upsert_('notifications', { id: 'ntf_' + Utilities.getUuid().slice(0, 12), userId: r.userId, text: 'Berkas "' + String(d.title || '').slice(0, 120) + '" telah ditandatangani dan dikirim ke email Anda. Unduh di menu Pengajuan Saya.', ref: r.id, at: now, read: false });
+  d.sentAt = now; d.sentTo = to; d.updatedAt = now;
+  upsert_('documents', d);
+  return { request: r, doc: d, outbox: rec };
 }
 
 function apiCalendar(token, op, payload) {
