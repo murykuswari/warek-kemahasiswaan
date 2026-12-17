@@ -1847,7 +1847,7 @@ function seedSeries(data){
 }
 
 /* ---- Tugas & tindak lanjut (pengingat) ---- */
-const TASK_KIND = {peran:{label:'Tugas WR (agenda)', tone:'orange'}, agenda:{label:'Follow-up agenda', tone:'blue'}, diskusi:{label:'Hasil diskusi', tone:'purple'}, notulen:{label:'Dari notulen', tone:'green'}, lainnya:{label:'Tugas lain', tone:'gray'}};
+const TASK_KIND = {peran:{label:'Tugas WR', tone:'orange'}, nonwr:{label:'Bukan tugas WR · persiapan', tone:'gray'}, agenda:{label:'Follow-up agenda', tone:'blue'}, diskusi:{label:'Hasil diskusi', tone:'purple'}, notulen:{label:'Dari notulen', tone:'green'}, lainnya:{label:'Tugas lain', tone:'gray'}};
 const TASK_PRI = {tinggi:{label:'Prioritas tinggi', tone:'red'}, normal:{label:'Normal', tone:'gray'}, rendah:{label:'Rendah', tone:'gray'}};
 const REMIND_OPT = [[0,'Pada hari tenggat'],[1,'H-1 (sehari sebelum)'],[2,'H-2'],[3,'H-3'],[7,'H-7 (seminggu sebelum)']];
 // Semua tugas: tugas yang dibuat langsung + butir tindak lanjut dari notulen rapat.
@@ -1863,6 +1863,7 @@ const PERAN_WR = {
   pembicara:{label:'Menjadi pembicara / narasumber', prep:'Siapkan materi / bahan presentasi', re:/materi|presentasi|bahan|slide|ppt/i},
   mengajar:{label:'Mengajar', prep:'Siapkan materi perkuliahan', re:/materi|bahan ajar|slide|rps/i},
   juri:{label:'Menjadi juri / penilai', prep:'Pelajari kriteria & berkas penilaian', re:/kriteria|penilaian|berkas lomba/i},
+  menguji:{label:'Menguji sidang / proposal', prep:'Pelajari naskah proposal / skripsi', re:/naskah|proposal|skripsi|tesis/i},
   memimpin:{label:'Memimpin / mengikuti rapat', prep:''},
   bimbingan:{label:'Bimbingan / konsultasi', prep:''},
   audiensi:{label:'Menerima audiensi / tamu', prep:''},
@@ -1870,6 +1871,36 @@ const PERAN_WR = {
   ttd:{label:'Menandatangani berkas', prep:''},
   lainnya:{label:'Tugas lainnya', prep:''}
 };
+const RE_PERSIAPAN = /^\s*[\[(]\s*(persiapan|prep|h\s*-\s*\d+|pengingat|reminder)\s*[\])]\s*|^\s*(persiapan|pengingat|reminder)\s*[:–—-]\s*/i;
+const RE_PRIBADI = /^\s*(bangun pagi|olahraga|jogging|lari pagi|istirahat|makan (siang|malam|pagi)|pribadi|personal|focus time|blok waktu|cuti)\b/i;
+/* Tugas WR atau bukan: persiapan/pengingat & kegiatan pribadi bukan tugas WR (bisa diubah manual di detail agenda) */
+function statusWR(a){
+  if (a.wrRole === 'none') return {wr:false, jenis:'manual', alasan:'ditandai manual'};
+  if (a.wrRole && PERAN_WR[a.wrRole]) return {wr:true};
+  if (RE_PERSIAPAN.test(a.title || '')) return {wr:false, jenis:'persiapan', alasan:'persiapan / pengingat'};
+  if (RE_PRIBADI.test(a.title || '')) return {wr:false, jenis:'pribadi', alasan:'kegiatan pribadi'};
+  return {wr:true};
+}
+const normJudul = t => String(t || '').replace(RE_PERSIAPAN, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function acaraUtama(a){
+  const n = normJudul(a.title); if (n.length < 6) return null;
+  const batas = iso(addDays(parseD(a.date), 14));
+  let best = null, skor = 0;
+  S().agenda.forEach(x => {
+    if (x.id === a.id || x.status === 'dibatalkan' || RE_PERSIAPAN.test(x.title || '') || !x.date || x.date < a.date || x.date > batas) return;
+    const m = normJudul(x.title), sc = m === n ? 3 : (m.length >= 8 && (m.includes(n) || n.includes(m))) ? 2 : 0;
+    if (sc > skor || (sc && sc === skor && x.date < best.date)) { best = x; skor = sc; }
+  });
+  return best;
+}
+let _petaP = {k:'', map:new Map()};
+function petaPersiapan(){
+  const ag = S().agenda, k = ag.length + '|' + ag.reduce((m, x) => (x.updatedAt || '') > m ? x.updatedAt : m, '');
+  if (_petaP.k === k) return _petaP.map;
+  const map = new Map();
+  ag.forEach(x => { if (x.status !== 'dibatalkan' && x.date && RE_PERSIAPAN.test(x.title || '')) { const u = acaraUtama(x); if (u) { if (!map.has(u.id)) map.set(u.id, []); map.get(u.id).push(x); } } });
+  _petaP = {k, map}; return map;
+}
 function teksAgenda(a){
   const m = a.inboxId ? S().inbox.find(x => x.id === a.inboxId) : null, r = a.requestId ? S().requests.find(x => x.id === a.requestId) : null;
   return [a.title, a.description, a.seriesTopic, (a.prep||[]).map(x => x.text).join('\n'), m && m.subject, m && m.body, r && r.purpose].filter(Boolean).join('\n').toLowerCase();
@@ -1881,7 +1912,10 @@ function peranWR(a){
   if (/keynote|narasumber/.test(er)) return 'pembicara';
   if (/juri|penilai/.test(er)) return 'juri';
   if (/tamu kehormatan/.test(er)) return 'hadir';
-  const t = ['rapim','rapat'].includes(a.category) ? String(a.title||'').toLowerCase() : teksAgenda(a);   /* rapat: hanya dari judul */
+  const jd = String(a.title||'').toLowerCase();
+  if (/sidang|penguji|seminar proposal|pra proposal|ujian (proposal|skripsi|tesis)/.test(jd)) return 'menguji';
+  if (/\b[a-z]{2,4}\d{3}\b/.test(jd)) return 'mengajar';   /* kode mata kuliah, mis. PGZ113 */
+  const t = ['rapim','rapat'].includes(a.category) ? jd : teksAgenda(a);   /* rapat: hanya dari judul */
   if (/sambutan|membuka (secara resmi|acara|kegiatan)|pembukaan resmi|opening (speech|remarks)|welcoming (speech|remarks)|kata pengantar/.test(t)) return 'sambutan';
   if (/narasumber|pembicara|keynote|speaker|pemateri|panelis|memberikan materi|menyampaikan materi|kuliah umum|studium generale|stadium general|talk ?show/.test(t)) return 'pembicara';
   if (/mengajar|perkuliahan|mata kuliah|\bkuliah\b|\bujian\b|\buts\b|\buas\b|praktikum|lecture|teaching/.test(t)) return 'mengajar';
@@ -1890,8 +1924,16 @@ function peranWR(a){
 }
 function tugasAgenda(){
   const td = todayS(), lim = iso(addDays(parseD(td), -30));
-  return S().agenda.filter(a => a.status !== 'dibatalkan' && a.wrRole !== 'none' && a.date && a.date >= lim).flatMap(a => {
-    const k = peranWR(a), P = PERAN_WR[k], w = a.wr || {}, lewat = a.status === 'selesai' || a.date < td;
+  return S().agenda.filter(a => a.status !== 'dibatalkan' && a.date && a.date >= lim).flatMap(a => {
+    const sw = statusWR(a), w = a.wr || {}, lewat = a.status === 'selesai' || a.date < td;
+    if (!sw.wr) {
+      if (sw.jenis !== 'persiapan') return [];
+      const u = acaraUtama(a);
+      return [{agendaId:a.id, src:'nonwr', peran:'', priority:a.priority || 'normal', remind:0, createdAt:a.createdAt || '', lewat, key:'agx:'+a.id,
+        title:`Persiapan: ${String(a.title || '').replace(RE_PERSIAPAN, '')}`, pic:a.pic && a.pic !== 'Wakil Rektor' ? a.pic : 'Sekretariat Wakil Rektor', due:a.date, time:a.start || '', utamaId:u ? u.id : '',
+        done:!!w.done || lewat, doneAt:w.doneAt || (lewat ? a.date+'T23:59:00' : ''), doneBy:w.doneBy || (lewat ? 'otomatis (sudah lewat)' : '')}];
+    }
+    const k = peranWR(a), P = PERAN_WR[k];
     const base = {agendaId:a.id, src:'peran', peran:k, priority:a.priority || 'normal', remind:1, createdAt:a.createdAt || '', lewat};
     const out = [{...base, key:'ag:'+a.id, title:String(a.title||'').toLowerCase().startsWith(P.label.split(' ')[0].toLowerCase()) ? a.title : `${P.label}: ${a.title}`, pic:'Wakil Rektor', due:a.date, time:a.start || '',
       done:!!w.done || lewat, doneAt:w.doneAt || (lewat ? a.date+'T23:59:00' : ''), doneBy:w.doneBy || (lewat ? 'otomatis (agenda sudah lewat)' : '')}];
@@ -1905,17 +1947,18 @@ function tugasAgenda(){
 }
 function peranAgendaHtml(a){
   if (!isStaff()) return '';
-  const k = a.wrRole === 'none' ? 'none' : peranWR(a), list = tugasAgenda().filter(t => t.agendaId === a.id);
+  const sw = statusWR(a), k = sw.wr ? peranWR(a) : 'none', list = tugasAgenda().filter(t => t.agendaId === a.id), u = sw.jenis === 'persiapan' ? acaraUtama(a) : null;
   return `<div class="sec"><h4>Tugas Wakil Rektor</h4>
-    <div class="row wrap" style="gap:8px;margin-bottom:8px"><label class="small muted" for="wrRole">Peran WR</label><select class="input" id="wrRole" style="width:auto" onchange="setPeranWR('${a.id}',this.value)">${Object.entries(PERAN_WR).map(([v,p]) => `<option value="${v}" ${k===v?'selected':''}>${p.label}</option>`).join('')}<option value="none" ${k==='none'?'selected':''}>Bukan tugas WR (jangan masukkan daftar tugas)</option></select>${a.wrRole ? '' : '<span class="xs muted">terdeteksi otomatis dari agenda/email</span>'}</div>
+    <div class="row wrap" style="gap:8px;margin-bottom:8px">${sw.wr ? '<span class="badge tone-orange">Tugas WR</span>' : `<span class="badge tone-gray">Bukan tugas WR · ${esc(sw.alasan)}</span>`}<label class="small muted" for="wrRole">Peran</label><select class="input" id="wrRole" style="width:auto" onchange="setPeranWR('${a.id}',this.value)">${Object.entries(PERAN_WR).map(([v,p]) => `<option value="${v}" ${k===v?'selected':''}>${p.label}</option>`).join('')}<option value="none" ${k==='none'?'selected':''}>Bukan tugas WR</option></select>${a.wrRole ? '<span class="xs muted">diatur manual</span>' : '<span class="xs muted">terdeteksi otomatis</span>'}</div>
+    ${u ? `<div class="small" style="margin-bottom:8px">${ic('link')} Persiapan untuk acara utama: <a style="cursor:pointer;font-weight:600" onclick="agendaDetail('${u.id}')">${esc(u.title)}</a> <span class="muted">(${fmtD(u.date,{short:true})}${u.start?', '+u.start:''})</span> — tautan bahannya juga ditampilkan di acara utama.</div>` : ''}
     ${list.length ? `<div class="tk-list">${list.map(t => taskRow(t, {noAgenda:true, noLinks:true})).join('')}</div>` : k === 'none' ? '<div class="muted small">Agenda ini tidak dimasukkan ke daftar tugas.</div>' : ''}
-    ${k !== 'none' ? (pgnOf(a.id) ? `<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas Pegangan & Naskah</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','slide')">${ic('eye')}Slide</button><span class="xs muted">${pgnOf(a.id).engine === 'ai' ? 'disusun AI' : 'draf template'} · ${fmtDT(pgnOf(a.id).updatedAt || pgnOf(a.id).generatedAt)}</span></div>`
+    ${sw.wr ? (pgnOf(a.id) ? `<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas Pegangan & Naskah</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','slide')">${ic('eye')}Slide</button><span class="xs muted">${pgnOf(a.id).engine === 'ai' ? 'disusun AI' : 'draf template'} · ${fmtDT(pgnOf(a.id).updatedAt || pgnOf(a.id).generatedAt)}</span></div>`
       : `<button class="btn btn-sm btn-primary" style="margin-top:10px" onclick="siapkanPegangan('${a.id}', this)">${ic('file')}Siapkan Berkas Pegangan, Naskah & Slide</button>`) : ''}</div>`;
 }
 async function setPeranWR(id, v){
   const a = S().agenda.find(x => x.id === id); if (!a) return;
   a.wrRole = v; await Api.save('agenda', a); agendaDetail(id); render();
-  toast(v === 'none' ? 'Agenda dikeluarkan dari daftar tugas WR.' : `Peran WR: ${PERAN_WR[v].label}.`, 'success');
+  toast(v === 'none' ? 'Agenda ditandai bukan tugas WR.' : `Peran WR: ${PERAN_WR[v].label}.`, 'success');
 }
 /* ---- Berkas pegangan tugas WR: ringkasan, highlight, naskah sambutan, slide (Claude / template) ---- */
 const PPTX_URL = window.PPTX_URL || 'https://warekesaunggul.com/lib/pptxgen.bundle.js';
@@ -1928,7 +1971,7 @@ function muatPptx(){
 }
 const pgnOf = aid => (S().pegangan || []).find(x => x.agendaId === aid);
 const jamPlus = (hhmm, m) => { if (!/^\d{1,2}:\d{2}$/.test(hhmm || '')) return ''; const [h, mi] = hhmm.split(':').map(Number); const t = (h * 60 + mi + m + 1440) % 1440; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
-const DURASI_PERAN = {sambutan:7, pembicara:25, mengajar:90, juri:10, memimpin:10, bimbingan:5, audiensi:5, hadir:3, ttd:3, lainnya:5};
+const DURASI_PERAN = {sambutan:7, pembicara:25, mengajar:90, juri:10, menguji:60, memimpin:10, bimbingan:5, audiensi:5, hadir:3, ttd:3, lainnya:5};
 const SALAM_LINTAS = 'Assalamu’alaikum warahmatullahi wabarakatuh, salam sejahtera bagi kita semua, shalom, Om Swastiastu, Namo Buddhaya, salam kebajikan.';
 
 function peganganTemplate(a){
@@ -2278,6 +2321,7 @@ function tautanAgenda(a){
   if (a.link) list.push({url:rapikanUrl(a.link), label:'Tautan rapat', jenis:jenisTautan(a.link) === 'lain' ? 'rapat' : jenisTautan(a.link), sumber:'Agenda'});
   list = list.concat(ambilTautan(a.description, sumberDesk));
   if (m) list = list.concat(ambilTautan(m.body, 'Email undangan'));
+  (petaPersiapan().get(a.id) || []).forEach(x => { list = list.concat(ambilTautan(x.description, 'Acara persiapan'), x.link ? [{url:rapikanUrl(x.link), label:'Tautan rapat', jenis:'rapat', sumber:'Acara persiapan'}] : []); });
   if (r) list = list.concat(ambilTautan(r.purpose, 'Pengajuan'), (r.attachments || []).filter(f => f.url && !String(f.url).startsWith('data:')).map(f => ({url:f.url, label:f.name, jenis:'dokumen', sumber:'Pengajuan'})));
   const seen = new Map();
   list.forEach(t => { const k = t.url.replace(/[#?].*$/, '').replace(/\/(edit|view)$/, ''); const ada = seen.get(k); if (!ada) seen.set(k, {...t, sumberSemua:[t.sumber]}); else { if (!ada.label && t.label) ada.label = t.label; if (!ada.sumberSemua.includes(t.sumber)) ada.sumberSemua.push(t.sumber); } });
@@ -2304,28 +2348,30 @@ function tautanAgendaHtml(a){
     ${grup.map(([k, g]) => `<div class="xs muted b" style="margin:10px 0 0;text-transform:uppercase;letter-spacing:.05em">${JENIS_TAUTAN[k].label}</div>${g.map(barisTautan).join('')}`).join('')}</div>`;
 }
 VIEWS.tautan = () => {
-  const td = todayS(), rentang = st.ttRentang || 'depan', jenis = st.ttJenis || '', q = (st.ttQ || '').toLowerCase();
+  const td = todayS(), rentang = st.ttRentang || 'depan', jenis = st.ttJenis || '', q = (st.ttQ || '').toLowerCase(), milik = st.ttMilik || 'wr';
   const ags = S().agenda.filter(a => a.status !== 'dibatalkan' && a.date && (rentang === 'semua' ? true : rentang === 'lalu' ? a.date < td && a.date >= iso(addDays(parseD(td), -60)) : a.date >= td))
+    .filter(a => milik === 'semua' || (milik === 'wr') === statusWR(a).wr)
     .map(a => ({a, links:tautanAgenda(a), p:pgnOf(a.id)}))
     .filter(x => (x.links.length || x.p) && (!jenis || (jenis === 'aplikasi' ? x.p : x.links.some(t => t.jenis === jenis))) && (!q || `${x.a.title} ${x.links.map(t => t.label + ' ' + t.url).join(' ')}`.toLowerCase().includes(q)))
     .sort((x, y) => rentang === 'lalu' ? y.a.date.localeCompare(x.a.date) || (y.a.start || '').localeCompare(x.a.start || '') : x.a.date.localeCompare(y.a.date) || (x.a.start || '').localeCompare(y.a.start || ''));
   const semua = ags.flatMap(x => x.links), hit = k => semua.filter(t => t.jenis === k).length;
   const kol = ['claude', 'dokumen', 'slide', 'rapat'];
   return `<div class="stats" style="margin-bottom:16px">${kol.map(k => `<div class="stat clickable" onclick="st.ttJenis=st.ttJenis==='${k}'?'':'${k}';render()" style="${jenis === k ? 'outline:2px solid var(--blue)' : ''}"><div class="stat-l">${ic(JENIS_TAUTAN[k].icon)} ${JENIS_TAUTAN[k].label}</div><div class="stat-v">${hit(k)}</div></div>`).join('')}</div>
+    <div class="row wrap" style="gap:8px;margin:2px 0 12px">${[['wr','Tugas Wakil Rektor'],['bukan','Bukan tugas WR (persiapan/pengingat)'],['semua','Semua']].map(([k,l]) => `<button class="btn btn-sm ${milik===k?'btn-primary':'btn-ghost'}" onclick="st.ttMilik='${k}';render()">${l}</button>`).join('')}</div>
     <div class="tabs">${[['depan', 'Mendatang'], ['lalu', '60 hari terakhir'], ['semua', 'Semua']].map(([k, l]) => `<button class="${rentang === k ? 'on' : ''}" onclick="st.ttRentang='${k}';render()">${l}</button>`).join('')}</div>
     <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari kegiatan atau tautan…" value="${esc(st.ttQ || '')}" oninput="st.ttQ=this.value;rerenderKeepFocus(this)" aria-label="Cari tautan"></div>
       <select class="input" style="width:auto" onchange="st.ttJenis=this.value;render()" aria-label="Saring jenis"><option value="">Semua jenis tautan</option>${Object.entries(JENIS_TAUTAN).map(([k, v]) => `<option value="${k}" ${jenis === k ? 'selected' : ''}>${v.label}</option>`).join('')}<option value="aplikasi" ${jenis === 'aplikasi' ? 'selected' : ''}>Berkas pegangan aplikasi</option></select>
       <div class="grow"></div><span class="small muted">${ags.length} kegiatan</span></div>
     <div class="card">${ags.length ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th style="min-width:230px">Kegiatan</th>${kol.map(k => `<th>${JENIS_TAUTAN[k].short}</th>`).join('')}<th>Lainnya</th><th>Aplikasi</th></tr></thead><tbody>
-      ${ags.map(({a, links, p}) => `<tr onclick="agendaDetail('${a.id}')" style="cursor:pointer"><td><div class="t1">${esc(a.title)}</div><div class="t2">${fmtD(a.date, {short:true})} · ${esc(a.start || '')} · ${esc(PERAN_WR[peranWR(a)].label)}</div></td>
+      ${ags.map(({a, links, p}) => `<tr onclick="agendaDetail('${a.id}')" style="cursor:pointer"><td><div class="t1">${esc(a.title)}</div><div class="t2">${fmtD(a.date, {short:true})} · ${esc(a.start || '')} · ${statusWR(a).wr ? esc(PERAN_WR[peranWR(a)].label) : `<span class="badge tone-gray">Bukan tugas WR · ${esc(statusWR(a).alasan)}</span>`}</div></td>
         ${kol.map(k => `<td onclick="event.stopPropagation()">${links.filter(t => t.jenis === k).map(chipTautan).join(' ') || '<span class="muted">—</span>'}</td>`).join('')}
         <td onclick="event.stopPropagation()">${links.filter(t => ['formulir', 'lokasi', 'lain'].includes(t.jenis)).map(chipTautan).join(' ') || '<span class="muted">—</span>'}</td>
         <td onclick="event.stopPropagation()">${p ? `<button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas</button>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
       </tbody></table></div>` : emptyBox('link', 'Belum ada tautan', 'Tautan naskah, dokumen, slide, dan rapat daring dari Google Calendar & email akan terkumpul di sini.')}</div>
-    <div class="xs muted" style="margin-top:8px">Tautan diambil otomatis dari deskripsi acara Google Calendar, isi email undangan, dan pengajuan. Klik baris untuk membuka detail agenda.</div>`;
+    <div class="xs muted" style="margin-top:8px">Tautan diambil otomatis dari deskripsi acara Google Calendar, isi email undangan, dan pengajuan. Tautan dari acara "[Persiapan]"/"[H-1]" ikut ditampilkan pada acara utamanya. Klik baris untuk membuka detail agenda.</div>`;
 };
 async function toggleTask(key, v){
-  if (key.startsWith('ag:') || key.startsWith('agp:')){
+  if (key.startsWith('ag:') || key.startsWith('agp:') || key.startsWith('agx:')){
     const aid = key.split(':')[1], a = S().agenda.find(x => x.id === aid); if (!a) return;
     if (!v && (a.status === 'selesai' || a.date < todayS())) { toast('Agenda sudah lewat sehingga tugas otomatis dianggap selesai.', 'info'); render(); if ($('#ovl')) agendaDetail(aid); return; }
     const stamp = {[key.startsWith('agp:')?'prepDone':'done']:v, [key.startsWith('agp:')?'prepDoneAt':'doneAt']:v?nowISO():'', [key.startsWith('agp:')?'prepDoneBy':'doneBy']:v?me().name:''};
@@ -2349,7 +2395,7 @@ async function toggleTask(key, v){
   render(); if ($('#ovl') && st.taskOpen === key) openTask(key);
 }
 function openTask(key){
-  if (key.startsWith('ag:') || key.startsWith('agp:')){ agendaDetail(key.split(':')[1]); return; }
+  if (key.startsWith('ag:') || key.startsWith('agp:') || key.startsWith('agx:')){ agendaDetail(key.split(':')[1]); return; }
   if (key.startsWith('na:')){ const aid = key.split(':')[1]; agendaDetail(aid); return; }
   const t = allTasks().find(x => x.key === key); if (!t) return; st.taskOpen = key;
   const a = taskAgenda(t);
@@ -2411,7 +2457,7 @@ function taskCounts(list = allTasks()){
 }
 const TASK_GROUPS = [['late','Terlambat','red'],['today','Hari ini','orange'],['tomorrow','Besok','blue'],['week','7 hari ke depan','blue'],['later','Nanti','gray'],['nodate','Tanpa tenggat','gray']];
 VIEWS.tasks = () => {
-  const all = allTasks(), c = taskCounts(all), tab = st.tkTab || 'aktif', src = st.tkSrc || '', q = (st.tkQ||'').toLowerCase(), pic = st.tkPic || '', peran = st.tkPeran || '';
+  const semuaT = allTasks(), milik = st.tkMilik || 'semua', isWRt = t => t.src === 'peran', all = semuaT.filter(t => milik === 'semua' || (milik === 'wr' ? isWRt(t) : !isWRt(t))), c = taskCounts(all), tab = st.tkTab || 'aktif', src = st.tkSrc || '', q = (st.tkQ||'').toLowerCase(), pic = st.tkPic || '', peran = st.tkPeran || '';
   const pics = [...new Set(all.map(t => t.pic).filter(Boolean))].sort();
   let list = all.filter(t => (!src || t.src === src) && (!pic || t.pic === pic) && (!peran || t.peran === peran) && (!q || `${t.title} ${t.note||''} ${t.pic||''} ${(taskAgenda(t)||{}).title||''}`.toLowerCase().includes(q)));
   const tabs = [['aktif','Belum selesai',t=>!t.done],['late','Terlambat',t=>taskState(t)==='late'],['today','Hari ini',t=>taskState(t)==='today'],['week','7 hari',t=>['today','tomorrow','week'].includes(taskState(t))],['done','Selesai',t=>t.done],['semua','Semua',()=>true]];
@@ -2426,6 +2472,7 @@ VIEWS.tasks = () => {
       <div class="stat clickable" onclick="st.tkTab='week';render()"><div class="stat-l">7 hari ke depan</div><div class="stat-v">${c.week}</div></div>
       <div class="stat clickable" onclick="st.tkTab='done';render()"><div class="stat-l">Selesai (30 hari)</div><div class="stat-v" style="color:var(--green)">${c.done30}</div></div></div>
     <form class="card tk-quick" onsubmit="event.preventDefault();quickTask(this)"><span class="ic">${ic('plus')}</span><input class="input" id="qt" name="qt" placeholder="Tambah tugas cepat, mis. Konfirmasi narasumber seminar…" aria-label="Tugas baru" maxlength="200"><input class="input" type="date" name="qd" value="${iso(addDays(new Date(),3))}" aria-label="Tenggat"><button class="btn btn-primary">Tambah</button><button type="button" class="btn btn-ghost" onclick="taskForm()" title="Isi lengkap: agenda terkait, PIC, pengingat">${ic('sliders')}Lengkap</button></form>
+    <div class="row wrap" style="gap:8px;margin:2px 0 12px">${[['semua','Semua tugas',semuaT],['wr','Tugas Wakil Rektor',semuaT.filter(isWRt)],['bukan','Bukan tugas WR (persiapan, staf & tindak lanjut)',semuaT.filter(t=>!isWRt(t))]].map(([k,l,arr]) => `<button class="btn btn-sm ${milik===k?'btn-primary':'btn-ghost'}" onclick="st.tkMilik='${k}';render()">${l} <span class="badge ${milik===k?'':'tone-gray'}" style="margin-left:4px">${arr.filter(t=>!t.done).length}</span></button>`).join('')}</div>
     <div class="tabs">${tabs.map(([k,l,fn]) => `<button class="${cur[0]===k?'on':''}" onclick="st.tkTab='${k}';render()">${l} <span class="n">${list.filter(fn).length}</span></button>`).join('')}</div>
     <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari tugas, PIC, atau agenda…" value="${esc(st.tkQ||'')}" oninput="st.tkQ=this.value;rerenderKeepFocus(this)" aria-label="Cari tugas"></div>
       <select class="input" style="width:auto" onchange="st.tkSrc=this.value;render()" aria-label="Saring sumber"><option value="">Semua sumber</option>${Object.entries(TASK_KIND).map(([k,v])=>`<option value="${k}" ${src===k?'selected':''}>${v.label}</option>`).join('')}</select>
