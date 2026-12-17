@@ -1036,6 +1036,7 @@ const NAV = {
     {id:'agenda', label:'Daftar Agenda', icon:'list'},
     {id:'meetings', label:'Rapat & Notulen', icon:'file', count:()=>S().agenda.filter(a=>a.status==='selesai' && a.category==='rapat' && !hasNotes(a) && a.date>=iso(addDays(new Date(),-30))).length},
     {id:'tasks', label:'Tugas & Tindak Lanjut', icon:'checkc', count:()=>{ const c = taskCounts(); return c.late + c.today; }},
+    {id:'tautan', label:'Tautan & Bahan', icon:'link'},
     {sec:'Layanan'},
     {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
     {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
@@ -1062,7 +1063,7 @@ const NAV = {
     {id:'profile', label:'Biodata Saya', icon:'user'}
   ]
 };
-const TITLES = {tasks:'Tugas & Tindak Lanjut', meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', arsip:'Arsip Berkas Bertanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
+const TITLES = {tasks:'Tugas & Tindak Lanjut', tautan:'Tautan & Bahan Tugas', meetings:'Rangkaian Rapat & Notulen', home:'Beranda', calendar:'Kalender Kegiatan', agenda:'Daftar Agenda', requests:'Pengajuan Masuk', inbox:'Undangan & Permintaan TTD dari Email', slots:'Slot Ketersediaan', documents:'Berkas & Tanda Tangan', arsip:'Arsip Berkas Bertanda Tangan', documentation:'Dokumentasi Kegiatan', users:'Manajemen Pengguna', outbox:'Riwayat Email & Undangan', settings:'Pengaturan Sistem', profile:'Profil & Biodata', available:'Jadwal Tersedia', new:'Ajukan Pertemuan', myreq:'Pengajuan Saya', verify:'Cek Keabsahan Tanda Tangan Elektronik'};
 const HASH_OUT = {settings:'pengaturan'}, HASH_IN = {pengaturan:'settings'};
 function setHash(r){ if (!SERVER) location.hash = HASH_OUT[r] || r; }
 const hashRoute = () => { const h = location.hash.slice(1); return HASH_IN[h] || h; };
@@ -1578,7 +1579,7 @@ function agendaDetail(id){
     ${a.description?`<div class="sec"><h4>Agenda / keperluan</h4><div class="notebox" style="background:#F8FAFC;border-color:var(--line)">${esc(a.description).replace(/\n/g,'<br>')}</div></div>`:''}
     ${canNote(a) && a.status!=='dibatalkan' ? `<div class="sec"><h4>Notulen & catatan rapat</h4>${notesHtml(a,{ctx:'detail'})}${isStaff()?`<div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm ${hasNotes(a)?'btn-ghost':'btn-primary'}" onclick="notesForm('${a.id}')">${ic('edit')}${hasNotes(a)?'Ubah Notulen':'Tulis Notulen / Unggah Catatan'}</button></div>`:''}</div>` : ''}
     ${seriesOf(a).length > 1 ? `<div class="sec"><h4>Rangkaian rapat: ${esc(a.seriesTopic||seriesOf(a)[0].title)} <a class="xs" style="cursor:pointer;font-weight:700;text-transform:none;letter-spacing:0" onclick="seriesDetail('${seriesKey(a)}')">Lihat utuh →</a></h4>${seriesTimelineHtml(a, a.id)}</div>` : ''}
-    ${a.status!=='dibatalkan' ? peranAgendaHtml(a) + agendaTasksHtml(a) : ''}
+    ${a.status!=='dibatalkan' ? peranAgendaHtml(a) + tautanAgendaHtml(a) + agendaTasksHtml(a) : ''}
     <div class="sec"><h4>Kebutuhan & persiapan (${prep.filter(p=>p.done).length}/${prep.length})</h4>
       ${prep.length ? `<div class="checklist">${prep.map((p,i) => `<label><input type="checkbox" ${p.done?'checked':''} onchange="togglePrep('${a.id}',${i},this.checked)"><span class="${p.done?'done':''}">${esc(p.text)}</span></label>`).join('')}</div>` : '<div class="muted small">Belum ada daftar persiapan.</div>'}
       <form class="row" style="margin-top:10px" onsubmit="event.preventDefault();addPrep('${a.id}',this.p.value)"><input class="input" name="p" placeholder="Tambah kebutuhan, mis. naskah sambutan, berkas TTD…" aria-label="Tambah persiapan"><button class="btn btn-ghost">${ic('plus')}</button></form>
@@ -1907,7 +1908,7 @@ function peranAgendaHtml(a){
   const k = a.wrRole === 'none' ? 'none' : peranWR(a), list = tugasAgenda().filter(t => t.agendaId === a.id);
   return `<div class="sec"><h4>Tugas Wakil Rektor</h4>
     <div class="row wrap" style="gap:8px;margin-bottom:8px"><label class="small muted" for="wrRole">Peran WR</label><select class="input" id="wrRole" style="width:auto" onchange="setPeranWR('${a.id}',this.value)">${Object.entries(PERAN_WR).map(([v,p]) => `<option value="${v}" ${k===v?'selected':''}>${p.label}</option>`).join('')}<option value="none" ${k==='none'?'selected':''}>Bukan tugas WR (jangan masukkan daftar tugas)</option></select>${a.wrRole ? '' : '<span class="xs muted">terdeteksi otomatis dari agenda/email</span>'}</div>
-    ${list.length ? `<div class="tk-list">${list.map(t => taskRow(t, {noAgenda:true})).join('')}</div>` : k === 'none' ? '<div class="muted small">Agenda ini tidak dimasukkan ke daftar tugas.</div>' : ''}
+    ${list.length ? `<div class="tk-list">${list.map(t => taskRow(t, {noAgenda:true, noLinks:true})).join('')}</div>` : k === 'none' ? '<div class="muted small">Agenda ini tidak dimasukkan ke daftar tugas.</div>' : ''}
     ${k !== 'none' ? (pgnOf(a.id) ? `<div class="row wrap" style="gap:8px;margin-top:10px"><button class="btn btn-sm btn-primary" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas Pegangan & Naskah</button><button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','slide')">${ic('eye')}Slide</button><span class="xs muted">${pgnOf(a.id).engine === 'ai' ? 'disusun AI' : 'draf template'} · ${fmtDT(pgnOf(a.id).updatedAt || pgnOf(a.id).generatedAt)}</span></div>`
       : `<button class="btn btn-sm btn-primary" style="margin-top:10px" onclick="siapkanPegangan('${a.id}', this)">${ic('file')}Siapkan Berkas Pegangan, Naskah & Slide</button>`) : ''}</div>`;
 }
@@ -2229,8 +2230,100 @@ function taskRow(t, opt={}){
     <div class="grow tk-main" onclick="openTask('${t.key}')" role="button" tabindex="0">
       <div class="tk-t">${esc(t.title)}</div>
       <div class="meta">${opt.noKind?'':`<span class="badge tone-${TASK_KIND[t.src].tone}">${TASK_KIND[t.src].label}</span>`}${t.priority==='tinggi'&&!t.done?'<span class="badge tone-red">Prioritas tinggi</span>':''}<span>${ic('clock')}${dueText(t)}</span>${t.pic?`<span>${ic('user')}${esc(t.pic)}</span>`:''}${a&&!opt.noAgenda?`<span class="tk-ag">${ic('cal')}${esc(a.title)}</span>`:''}${taskReminding(t)&&s!=='late'&&s!=='today'?`<span title="Pengingat aktif">${ic('bell')}Pengingat</span>`:''}${t.done&&t.doneBy?`<span>${ic('check')}${esc(t.doneBy)}</span>`:''}</div>
+    ${t.src === 'peran' && a && !opt.noLinks ? (() => { const L = tautanAgenda(a).filter(x => x.jenis !== 'lain').slice(0, 5); return L.length ? `<div class="row wrap" style="gap:5px;margin-top:6px">${L.map(chipTautan).join('')}</div>` : ''; })() : ''}
     </div></div>`;
 }
+/* ---- Tautan & bahan tugas: dipisah per jenis (Claude, dokumen, slide, rapat daring, dll.) dan per sumber ---- */
+const JENIS_TAUTAN = {
+  claude:{label:'Naskah / bahan dari Claude', short:'Claude', tone:'orange', icon:'mega'},
+  dokumen:{label:'Dokumen persiapan', short:'Dokumen', tone:'blue', icon:'file'},
+  slide:{label:'Slide presentasi', short:'Slide', tone:'purple', icon:'grid'},
+  rapat:{label:'Tautan rapat / daring', short:'Rapat daring', tone:'green', icon:'video'},
+  formulir:{label:'Formulir / e-learning / spreadsheet', short:'Formulir', tone:'amber', icon:'list'},
+  lokasi:{label:'Lokasi (peta)', short:'Lokasi', tone:'gray', icon:'pin'},
+  lain:{label:'Tautan lainnya', short:'Lainnya', tone:'gray', icon:'link'}
+};
+const RE_URL = /https?:[/][/][^\s<>"'`)\]]+/g;
+function jenisTautan(u){
+  const s = u.toLowerCase();
+  if (s.includes('claude.ai')) return 'claude';
+  if (s.includes('docs.google.com/presentation') || /\.(pptx?|key)(\?|$)/.test(s)) return 'slide';
+  if (s.includes('docs.google.com/document') || s.includes('drive.google.com') || /\.(pdf|docx?)(\?|$)/.test(s)) return 'dokumen';
+  if (/zoom\.us|meet\.google\.com|teams\.microsoft|teams\.live|webex|sim-rapat|gather\.town|youtube\.com\/live|youtu\.be/.test(s)) return 'rapat';
+  if (s.includes('google.com/maps') || s.includes('maps.app.goo.gl') || s.includes('goo.gl/maps')) return 'lokasi';
+  if (s.includes('elearning') || s.includes('docs.google.com/forms') || s.includes('forms.gle') || s.includes('docs.google.com/spreadsheets') || s.includes('bit.ly')) return 'formulir';
+  return 'lain';
+}
+function rapikanUrl(u){
+  u = String(u).replace(/[.,;:!?]+$/, '');
+  try { const x = new URL(u); if (/(^|\.)google\.com$/.test(x.hostname) && x.pathname === '/url' && x.searchParams.get('q')) return x.searchParams.get('q'); } catch(e){}
+  return u;
+}
+const tautanAbaikan = u => /google\.com\/calendar|calendar\.google\.com|accounts\.google|clicks\.|unsubscribe|mailtrack|list-manage|\.(png|jpe?g|gif)(\?|$)/i.test(u);
+function ambilTautan(teks, sumber){
+  const out = [];
+  String(teks || '').split(/\r?\n/).forEach(baris => {
+    (baris.match(RE_URL) || []).forEach(raw => {
+      const url = rapikanUrl(raw); if (tautanAbaikan(url)) return;
+      const sebelum = baris.slice(0, baris.indexOf(raw)).replace(/^[\s•\-*>·]+/, '').replace(/[\s:–—-]+$/, '').trim();
+      out.push({url, label:sebelum.length > 2 && sebelum.length <= 60 ? sebelum : '', jenis:jenisTautan(url), sumber});
+    });
+  });
+  return out;
+}
+function tautanAgenda(a){
+  const m = a.inboxId ? S().inbox.find(x => x.id === a.inboxId) : null, r = a.requestId ? S().requests.find(x => x.id === a.requestId) : null;
+  const sumberDesk = a.source === 'kalender' ? 'Google Calendar' : a.source === 'email' ? 'Email undangan' : a.source === 'pengajuan' ? 'Pengajuan' : 'Agenda';
+  let list = [];
+  if (a.link) list.push({url:rapikanUrl(a.link), label:'Tautan rapat', jenis:jenisTautan(a.link) === 'lain' ? 'rapat' : jenisTautan(a.link), sumber:'Agenda'});
+  list = list.concat(ambilTautan(a.description, sumberDesk));
+  if (m) list = list.concat(ambilTautan(m.body, 'Email undangan'));
+  if (r) list = list.concat(ambilTautan(r.purpose, 'Pengajuan'), (r.attachments || []).filter(f => f.url && !String(f.url).startsWith('data:')).map(f => ({url:f.url, label:f.name, jenis:'dokumen', sumber:'Pengajuan'})));
+  const seen = new Map();
+  list.forEach(t => { const k = t.url.replace(/[#?].*$/, '').replace(/\/(edit|view)$/, ''); const ada = seen.get(k); if (!ada) seen.set(k, {...t, sumberSemua:[t.sumber]}); else { if (!ada.label && t.label) ada.label = t.label; if (!ada.sumberSemua.includes(t.sumber)) ada.sumberSemua.push(t.sumber); } });
+  return [...seen.values()];
+}
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch(e){ return ''; } };
+async function salinTautan(u){ const ok = await copyText(u); toast(ok ? 'Tautan disalin.' : 'Peramban menolak menyalin otomatis.', ok ? 'success' : 'warn'); }
+function chipTautan(t){
+  const J = JENIS_TAUTAN[t.jenis];
+  return `<a class="badge tone-${J.tone}" style="text-decoration:none;cursor:pointer" href="${esc(t.url)}" target="_blank" rel="noopener" title="${esc((t.label ? t.label + ' — ' : '') + t.url)}" onclick="event.stopPropagation()">${ic(J.icon)}${esc(t.label && t.label.length <= 22 ? t.label : J.short)}</a>`;
+}
+function barisTautan(t){
+  const J = JENIS_TAUTAN[t.jenis];
+  return `<div class="li" style="align-items:center;padding:9px 0"><span class="badge tone-${J.tone}">${ic(J.icon)}${J.short}</span>
+    <div class="grow" style="min-width:0"><div style="font-weight:600">${esc(t.label || J.label)}</div><div class="xs muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(hostOf(t.url))} · dari ${esc(t.sumberSemua.join(' & '))}</div></div>
+    <button class="btn btn-sm btn-ghost" onclick="salinTautan('${esc(t.url).replace(/'/g, '&#39;')}')">${ic('file')}Salin</button><a class="btn btn-sm btn-primary" href="${esc(t.url)}" target="_blank" rel="noopener">${ic('ext')}Buka</a></div>`;
+}
+function tautanAgendaHtml(a){
+  const list = tautanAgenda(a), p = isStaff() ? pgnOf(a.id) : null;
+  if (!list.length && !p) return '';
+  const grup = Object.keys(JENIS_TAUTAN).map(k => [k, list.filter(t => t.jenis === k)]).filter(([, g]) => g.length);
+  return `<div class="sec"><h4>Tautan & bahan (${list.length + (p ? 1 : 0)})</h4>
+    ${p ? `<div class="li" style="align-items:center;padding:9px 0"><span class="badge tone-green">${ic('file')}Aplikasi</span><div class="grow"><div style="font-weight:600">Berkas pegangan, naskah & slide</div><div class="xs muted">${p.engine === 'ai' ? 'disusun AI (Claude) di aplikasi' : 'draf template aplikasi'}</div></div><button class="btn btn-sm btn-primary" onclick="bukaPegangan('${a.id}','doc')">${ic('eye')}Buka</button></div>` : ''}
+    ${grup.map(([k, g]) => `<div class="xs muted b" style="margin:10px 0 0;text-transform:uppercase;letter-spacing:.05em">${JENIS_TAUTAN[k].label}</div>${g.map(barisTautan).join('')}`).join('')}</div>`;
+}
+VIEWS.tautan = () => {
+  const td = todayS(), rentang = st.ttRentang || 'depan', jenis = st.ttJenis || '', q = (st.ttQ || '').toLowerCase();
+  const ags = S().agenda.filter(a => a.status !== 'dibatalkan' && a.date && (rentang === 'semua' ? true : rentang === 'lalu' ? a.date < td && a.date >= iso(addDays(parseD(td), -60)) : a.date >= td))
+    .map(a => ({a, links:tautanAgenda(a), p:pgnOf(a.id)}))
+    .filter(x => (x.links.length || x.p) && (!jenis || (jenis === 'aplikasi' ? x.p : x.links.some(t => t.jenis === jenis))) && (!q || `${x.a.title} ${x.links.map(t => t.label + ' ' + t.url).join(' ')}`.toLowerCase().includes(q)))
+    .sort((x, y) => rentang === 'lalu' ? y.a.date.localeCompare(x.a.date) || (y.a.start || '').localeCompare(x.a.start || '') : x.a.date.localeCompare(y.a.date) || (x.a.start || '').localeCompare(y.a.start || ''));
+  const semua = ags.flatMap(x => x.links), hit = k => semua.filter(t => t.jenis === k).length;
+  const kol = ['claude', 'dokumen', 'slide', 'rapat'];
+  return `<div class="stats" style="margin-bottom:16px">${kol.map(k => `<div class="stat clickable" onclick="st.ttJenis=st.ttJenis==='${k}'?'':'${k}';render()" style="${jenis === k ? 'outline:2px solid var(--blue)' : ''}"><div class="stat-l">${ic(JENIS_TAUTAN[k].icon)} ${JENIS_TAUTAN[k].label}</div><div class="stat-v">${hit(k)}</div></div>`).join('')}</div>
+    <div class="tabs">${[['depan', 'Mendatang'], ['lalu', '60 hari terakhir'], ['semua', 'Semua']].map(([k, l]) => `<button class="${rentang === k ? 'on' : ''}" onclick="st.ttRentang='${k}';render()">${l}</button>`).join('')}</div>
+    <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari kegiatan atau tautan…" value="${esc(st.ttQ || '')}" oninput="st.ttQ=this.value;rerenderKeepFocus(this)" aria-label="Cari tautan"></div>
+      <select class="input" style="width:auto" onchange="st.ttJenis=this.value;render()" aria-label="Saring jenis"><option value="">Semua jenis tautan</option>${Object.entries(JENIS_TAUTAN).map(([k, v]) => `<option value="${k}" ${jenis === k ? 'selected' : ''}>${v.label}</option>`).join('')}<option value="aplikasi" ${jenis === 'aplikasi' ? 'selected' : ''}>Berkas pegangan aplikasi</option></select>
+      <div class="grow"></div><span class="small muted">${ags.length} kegiatan</span></div>
+    <div class="card">${ags.length ? `<div style="overflow-x:auto"><table class="tbl"><thead><tr><th style="min-width:230px">Kegiatan</th>${kol.map(k => `<th>${JENIS_TAUTAN[k].short}</th>`).join('')}<th>Lainnya</th><th>Aplikasi</th></tr></thead><tbody>
+      ${ags.map(({a, links, p}) => `<tr onclick="agendaDetail('${a.id}')" style="cursor:pointer"><td><div class="t1">${esc(a.title)}</div><div class="t2">${fmtD(a.date, {short:true})} · ${esc(a.start || '')} · ${esc(PERAN_WR[peranWR(a)].label)}</div></td>
+        ${kol.map(k => `<td onclick="event.stopPropagation()">${links.filter(t => t.jenis === k).map(chipTautan).join(' ') || '<span class="muted">—</span>'}</td>`).join('')}
+        <td onclick="event.stopPropagation()">${links.filter(t => ['formulir', 'lokasi', 'lain'].includes(t.jenis)).map(chipTautan).join(' ') || '<span class="muted">—</span>'}</td>
+        <td onclick="event.stopPropagation()">${p ? `<button class="btn btn-sm btn-ghost" onclick="bukaPegangan('${a.id}','doc')">${ic('file')}Berkas</button>` : '<span class="muted">—</span>'}</td></tr>`).join('')}
+      </tbody></table></div>` : emptyBox('link', 'Belum ada tautan', 'Tautan naskah, dokumen, slide, dan rapat daring dari Google Calendar & email akan terkumpul di sini.')}</div>
+    <div class="xs muted" style="margin-top:8px">Tautan diambil otomatis dari deskripsi acara Google Calendar, isi email undangan, dan pengajuan. Klik baris untuk membuka detail agenda.</div>`;
+};
 async function toggleTask(key, v){
   if (key.startsWith('ag:') || key.startsWith('agp:')){
     const aid = key.split(':')[1], a = S().agenda.find(x => x.id === aid); if (!a) return;
