@@ -499,6 +499,8 @@ textarea.input{min-height:90px;resize:vertical}
 .pos-h{position:absolute;right:-9px;bottom:-9px;width:18px;height:18px;border-radius:50%;background:#EF592F;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:nwse-resize}
 .pos-ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0 6px;justify-content:center}
 .pos-sz{display:inline-flex;align-items:center;gap:8px;margin-left:6px}.pos-sz input{width:130px}
+
+.ulang-h{border:1px solid var(--line,#E6E9F0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#FAFBFD}
 </style>
 </head>
 <body>
@@ -3023,7 +3025,9 @@ function docDetail(id){
   const d = S().documents.find(x=>x.id===id); if (!d) return; const r = d.requestId ? S().requests.find(x=>x.id===d.requestId) : null;
   modal({drawer:true, title:esc(d.title), sub:esc(d.type), body:`<div class="row wrap" style="margin-bottom:16px">${badge(d.status,DSTAT)}${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas tinggi</span>':''}</div>
     <dl class="dl"><dt>Asal berkas</dt><dd>${esc(d.from)}</dd><dt>Tenggat</dt><dd>${d.deadline?fmtD(d.deadline):'-'}</dd><dt>Jenis tanda tangan</dt><dd>${SIGN_TYPES[signTypeOf(d)].label}</dd>${r?`<dt>Pengajuan</dt><dd><a style="cursor:pointer" onclick="reqDetail('${r.id}')">${esc(r.code)}</a></dd>`:''}${d.docNo?`<dt>Nomor</dt><dd>${esc(d.docNo)}</dd>`:''}${d.signedAt?`<dt>Ditandatangani</dt><dd>${fmtDT(d.signedAt)}${d.tteId?' · elektronik':' · basah'}</dd>`:''}<dt>Catatan</dt><dd style="font-weight:500">${esc(d.note||'-')}</dd>${d.returnNote?`<dt>Alasan dikembalikan</dt><dd>${esc(d.returnNote)}</dd>`:''}</dl>
-    ${tteSection(d)}
+    ${d.resign ? `<div class="alert warn" style="margin-top:14px">${ic('undo')}<div><b>Tanda tangan ulang belum selesai.</b> Tanda tangan lama (${esc(d.resign.tteCode)}) masih berlaku sampai tanda tangan baru dibubuhkan.<div class="row wrap" style="gap:6px;margin-top:8px">${canTte() ? `<button class="btn btn-sm btn-primary" onclick="tteForm(['${d.id}'])">${ic('pen')}Lanjutkan</button>` : ''}<button class="btn btn-sm btn-ghost" onclick="batalUlang('${d.id}')">Batalkan</button></div></div></div>` : ''}
+    ${d.resign ? '' : tteSection(d)}
+    ${riwayatTtdHtml(d)}
     ${(d.signedFiles||[]).length ? `<div class="sec" style="margin-top:18px"><h4>Berkas bertanda tangan</h4>${tombolBerkas(d.signedFiles)}${d.sentAt?`<div class="small muted" style="margin-top:6px">${ic('mail')}Dikirim ke ${esc(d.sentTo||'')} · ${fmtDT(d.sentAt)}</div>`:''}</div>` : ''}
     <div class="sec" style="margin-top:18px"><h4>Lampiran</h4>${(d.files||[]).length?filesList(d.files):'<div class="small muted">Berkas fisik / tanpa lampiran digital.</div>'}</div>`,
     foot: d.status==='menunggu' ? `<button class="btn btn-danger" onclick="returnDoc('${d.id}')">${ic('undo')}Kembalikan</button>${isUtama()?`<button class="btn btn-ghost" onclick="docForm('${d.id}')">${ic('edit')}Ubah</button>`:''}<span style="flex:1"></span>${canTte() ? `<button class="btn btn-ghost" onclick="signDoc('${d.id}')">TTD Basah</button><button class="btn btn-success" onclick="tteForm('${d.id}')">${ic('pen')}Tanda Tangani (TTE)</button>` : `<button class="btn btn-success" onclick="signDoc('${d.id}')">${ic('pen')}Tandai TTD Basah</button>`}`
@@ -3159,7 +3163,9 @@ function tteForm(ids, opt={}){
   st.tteCtx = {ids:docs.map(d=>d.id), inboxId:opt.inboxId||''}; st.posisi = null;
   const one = docs.length === 1, d = docs[0];
   const jenis = [...new Set(docs.map(signTypeOf))];
+  const ulang = docs.filter(x => x.resign);
   modal({title: one ? 'Tanda Tangan Elektronik' : `Tanda Tangan Elektronik — ${docs.length} berkas`, sub: one ? esc(d.title) : 'Setiap berkas mendapat kode TTE dan QR tersendiri.', body:`
+    ${ulang.length ? `<div class="alert warn">${ic('undo')}<div><b>Tanda tangan ulang.</b> Kode lama ${ulang.map(x => esc(x.resign.tteCode)).join(', ')} akan dicabut setelah tanda tangan baru berhasil. Alasan: ${esc(ulang[0].resign.reason)}</div></div>` : ''}
     ${jenis.some(j => j !== 'qr') ? `<div class="alert info">${ic('pen')}<div>Jenis tanda tangan: <b>${jenis.map(j=>SIGN_TYPES[j].label).join(', ')}</b>. Spesimen Wakil Rektor dibubuhkan pada lembar pengesahan; setiap berkas tetap mendapat kode verifikasi unik.</div></div>` : ''}
     <div class="alert info" ${jenis.every(j => j !== 'qr') ? 'style="display:none"' : ''}>${ic('shield')}<div>Sistem akan membuat <b>kode QR berlogo Esa Unggul</b> dengan kode verifikasi unik atas nama <b>${esc(warekSignName())}</b>, Wakil Rektor Bidang Kemahasiswaan. Sidik jari (SHA-256) setiap lampiran digital ikut dikunci sehingga perubahan berkas dapat diketahui.</div></div>
     ${isAdmin() ? `<div class="alert warn">${ic('info')}<div>Anda membubuhkan TTE <b>atas mandat Wakil Rektor</b>. Nama Anda (<b>${esc(me().name)}</b>) tercatat sebagai pembubuh dan tampil di halaman verifikasi.</div></div>` : ''}
@@ -3194,6 +3200,7 @@ async function jalankanTte(c, f){
       const r = await Api.signTte(c.ids[i], f.pass, no);
       sigs.push(r.sig); const b = $('#bTte'); if (b) b.lastChild.textContent = ` Membubuhkan pada berkas ${i+1}/${c.ids.length}…`;
       await afterSigned(r.doc, r.sig, {kirim: !!f.kirim, posMap: c.posMap});
+      const dd = S().documents.find(x => x.id === c.ids[i]); if (dd && dd.resign) await selesaikanUlang(dd.id);
     }
     c.posMap = null; st.posisi = null;
     tteResult(sigs.map(s=>s.id), c.inboxId);
@@ -3231,6 +3238,7 @@ function tteSection(d){
     ${s.status==='dicabut' ? `<div class="small" style="margin-top:8px;color:var(--red)">Dicabut ${fmtDT(s.revokedAt)} oleh ${esc(s.revokedBy||'')}: ${esc(s.revokeReason||'')}</div>` : ''}
     <div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn btn-sm btn-ghost" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button><button class="btn btn-sm btn-ghost" onclick="openVerify('${s.code}')">${ic('shield')}Cek Keabsahan</button>
       ${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${s.id}')">${ic('download')}${sigType(s)==='qr'?'Unduh QR':'Unduh Gambar'}</button>`}
+      ${bisaUlang(d) ? `<button class="btn btn-sm btn-primary" onclick="resignForm('${d.id}')">${ic('pen')}Tanda Tangan Ulang</button>` : ''}
       ${s.status==='valid' && isStaff() ? `<button class="btn btn-sm btn-ghost" style="color:var(--red)" onclick="tteRevoke('${s.id}')">${ic('x')}Cabut</button>` : ''}</div></div>`;
 }
 
@@ -3347,6 +3355,67 @@ async function bubuhkanGambar(dataUrl, mime, s, pos){
   return c.toDataURL(mime === 'image/png' ? 'image/png' : 'image/jpeg', .92);
 }
 
+
+/* ===== Tanda tangan ulang (koreksi tanda tangan / revisi berkas) ===== */
+const bisaUlang = d => d && ['ditandatangani','diambil'].includes(d.status) && d.tteId && canTte() && !d.resign;
+function resignForm(docId){
+  const d = S().documents.find(x => x.id === docId); if (!d) return;
+  if (!canTte()) { toast('Anda tidak berwenang membubuhkan tanda tangan.', 'warn'); return; }
+  const s = S().signatures.find(x => x.id === d.tteId);
+  st.resignFiles = [];
+  modal({title:'Tanda Tangan Ulang', sub:esc(d.title), body:`
+    <div class="alert info">${ic('info')}<div>Tanda tangan lama${s ? ` (<b>${esc(s.code)}</b>)` : ''} <b>dicabut otomatis setelah</b> tanda tangan baru berhasil dan tercatat "diganti" di halaman verifikasi. Berkas bertanda tangan lama tetap tersimpan di riwayat arsip. Berkas baru dikirim ke email & dashboard pemohon.</div></div>
+    <form id="fUlang" onsubmit="event.preventDefault()">
+      <div class="field"><span class="lbl">Yang diperbaiki</span>
+        <label class="check"><input type="radio" name="mode" value="ttd" checked onchange="$('#ulangBerkas').style.display='none'"><span><b>Tanda tangan</b> — posisi, ukuran, atau jenis (tanda tangan / + cap / paraf) pada berkas yang sama</span></label>
+        <label class="check"><input type="radio" name="mode" value="berkas" onchange="$('#ulangBerkas').style.display=''"><span><b>Berkas direvisi</b> — ganti dengan berkas baru lalu tanda tangani</span></label>
+      </div>
+      <div id="ulangBerkas" style="display:none" class="field"><button type="button" class="btn btn-sm btn-ghost" onclick="pilihBerkasUlang()">${ic('upload')}Pilih berkas revisi (PDF/JPG/PNG)</button><div id="ulangList" class="small muted" style="margin-top:6px">Belum ada berkas dipilih.</div></div>
+      <div class="field"><label>Alasan tanda tangan ulang <span class="req">*</span></label><textarea class="input" name="reason" style="min-height:70px" placeholder="mis. Posisi tanda tangan menutupi teks / revisi nomor surat / berkas diperbaiki pemohon"></textarea><span class="hint">Tercatat di riwayat dan halaman verifikasi kode lama.</span></div>
+    </form>`,
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-primary" id="bUlang" onclick="mulaiUlang('${d.id}')">${ic('pen')}Lanjut Tanda Tangan Ulang</button>`});
+}
+async function pilihBerkasUlang(){
+  const fs = await pickFiles('application/pdf,image/jpeg,image/png', true); if (!fs.length) return;
+  const bad = fs.find(f => !/\.(pdf|jpe?g|png)$/i.test(f.name)); if (bad) { toast('Gunakan berkas PDF, JPG, atau PNG.', 'warn'); return; }
+  st.resignFiles = fs; const el = document.getElementById('ulangList'); if (el) el.innerHTML = fs.map(f => `${ic('file')} ${esc(f.name)} · ${fileSize(f.size)}`).join('<br>');
+}
+async function mulaiUlang(docId){
+  const d = S().documents.find(x => x.id === docId), f = formData('fUlang');
+  if (!markErr('fUlang', f.reason ? {} : {reason:'Wajib diisi.'})) return;
+  if (f.mode === 'berkas' && !(st.resignFiles||[]).length) { toast('Pilih berkas revisi terlebih dahulu.', 'warn'); return; }
+  await busy('#bUlang', async () => {
+    let files = d.files || [];
+    if (f.mode === 'berkas') { files = []; for (const fl of st.resignFiles) { const r = await Api.upload(fl); files.push({name:fl.name, size:fl.size, mime:fl.type || r.mime || '', id:r.id || '', url:r.url || '', needSign:true}); } }
+    const prev = {at:nowISO(), by:me().name, reason:f.reason, mode:f.mode, tteId:d.tteId, tteCode:d.tteCode || '', signedAt:d.signedAt || '', signedBy:d.signedBy || '', docNo:d.docNo || '', signType:signTypeOf(d), files:d.files || [], signedFiles:d.signedFiles || [], status:d.status};
+    const d2 = {...d, status:'menunggu', files, resign:prev};
+    await Api.save('documents', d2); Object.assign(d, d2);
+    st.resignFiles = [];
+    tteForm([d.id]);
+  });
+}
+// Dipanggil setelah tanda tangan baru berhasil: cabut yang lama, simpan riwayat.
+async function selesaikanUlang(docId){
+  const d = S().documents.find(x => x.id === docId); if (!d || !d.resign) return;
+  const prev = d.resign;
+  try { const old = S().signatures.find(x => x.id === prev.tteId); if (old && old.status !== 'dicabut') await Api.revokeTte(prev.tteId, `Diganti tanda tangan ulang ${d.tteCode || ''} — ${prev.reason}`.slice(0, 290)); } catch(e){ toast('Tanda tangan baru tersimpan, tetapi kode lama gagal dicabut: ' + errMsg(e), 'warn'); }
+  const d2 = {...d, signHistory:(d.signHistory || []).concat([prev])}; delete d2.resign;
+  await Api.save('documents', d2); Object.assign(d, d2); delete d.resign;
+  const r = d.requestId ? S().requests.find(x => x.id === d.requestId) : null;
+  if (r) { r.history = (r.history || []).concat([{at:nowISO(), by:me().name, action:'Tanda tangan ulang', note:prev.reason}]); await Api.save('requests', r);
+    await pushNotif(r.userId, `Berkas "${d.title}" ditandatangani ulang (${prev.mode === 'berkas' ? 'berkas revisi' : 'perbaikan tanda tangan'}). Unduh versi terbaru di Pengajuan Saya.`, r.id); }
+}
+// Batalkan proses tanda tangan ulang yang belum selesai: kembalikan keadaan lama.
+async function batalUlang(docId){
+  const d = S().documents.find(x => x.id === docId); if (!d || !d.resign) return; const p = d.resign;
+  const d2 = {...d, status:p.status || 'ditandatangani', tteId:p.tteId, tteCode:p.tteCode, signedAt:p.signedAt, signedBy:p.signedBy, docNo:p.docNo, signType:p.signType, files:p.files, signedFiles:p.signedFiles}; delete d2.resign;
+  await Api.save('documents', d2); Object.assign(d, d2); delete d.resign; closeModal(); render(); toast('Tanda tangan ulang dibatalkan; tanda tangan lama tetap berlaku.');
+}
+function riwayatTtdHtml(d){
+  const h = d.signHistory || []; if (!h.length) return '';
+  return `<div class="sec" style="margin-top:18px"><h4>Riwayat tanda tangan sebelumnya</h4>${h.slice().reverse().map(x => `<div class="ulang-h"><div class="small"><b>${esc(x.tteCode || '-')}</b> · ${x.signedAt ? fmtDT(x.signedAt) : ''} <span class="badge tone-gray">diganti</span></div>
+    <div class="xs muted">Diganti ${fmtDT(x.at)} oleh ${esc(x.by)} (${x.mode === 'berkas' ? 'berkas revisi' : 'perbaikan tanda tangan'}): ${esc(x.reason)}</div>${(x.signedFiles||[]).length ? `<div style="margin-top:6px">${tombolBerkas(x.signedFiles)}</div>` : ''}</div>`).join('')}</div>`;
+}
 /* ===== Pratinjau & atur posisi tanda tangan sebelum dibubuhkan ===== */
 const PDFJS_BASE = window.PDFJS_BASE || PDFLIB_URL.replace(/[^/]*$/, '') + 'pdfjs/';
 let _pdfjsP = null;
@@ -3513,6 +3582,7 @@ VIEWS.arsip = () => {
     <div class="row wrap" style="gap:6px"><b>${esc(d.title)}</b><span class="badge tone-gray">${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span class="xs muted">${esc(d.tteCode)}</span>`:''}<span class="right small muted">${d.signedAt?fmtDT(d.signedAt):''}</span></div>
     <div class="meta"><span>${esc(d.from||'-')}</span>${d.docNo?`<span>No. ${esc(d.docNo)}</span>`:''}${d.sentAt?`<span>${ic('mail')}Dikirim ke ${esc(d.sentTo||'pemohon')} · ${fmtDT(d.sentAt)}</span>`:''}</div>
     <div style="margin-top:8px">${(d.signedFiles||[]).length ? tombolBerkas(d.signedFiles) : `<div class="small muted">Belum ada berkas bertanda tangan digital.${d.tteId && isUtama() ? ` <button class="btn btn-sm btn-ghost" onclick="buatUlangBerkas(this,'${d.id}')">${ic('pen')}Buat berkas bertanda tangan</button>` : ''}</div>`}</div>
+    ${bisaUlang(d) || (d.signHistory||[]).length ? `<div class="row wrap" style="gap:6px;margin-top:6px">${bisaUlang(d) ? `<button class="btn btn-sm btn-ghost" onclick="resignForm('${d.id}')">${ic('pen')}Tanda tangan ulang</button>` : ''}${(d.signHistory||[]).length ? `<button class="btn btn-sm btn-ghost" onclick="docDetail('${d.id}')">${ic('list')}Riwayat (${d.signHistory.length})</button>` : ''}</div>` : ''}
     ${r && (d.signedFiles||[]).length ? `<div style="margin-top:6px"><button class="btn btn-sm btn-ghost" onclick="kirimUlangBerkas(this,'${d.id}')">${ic('send')}${d.sentAt ? 'Kirim ulang' : 'Kirim'} ke ${esc(r.applicant.email)}</button></div>` : ''}
   </div>`; }).join('') : emptyBox('file','Belum ada arsip','Berkas yang sudah ditandatangani akan tersimpan di sini.')}</div>`;
 };
