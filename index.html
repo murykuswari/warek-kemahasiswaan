@@ -467,6 +467,24 @@ textarea.input{min-height:90px;resize:vertical}
   body.printing .app{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Pengajuan masuk */
+.incoming .card-h h3{display:flex;align-items:center;gap:8px}.incoming .bell{display:inline-flex;color:var(--orange,#EF592F)}
+.incoming.has-new{border-color:rgba(239,89,47,.45);box-shadow:0 0 0 3px rgba(239,89,47,.08)}
+.incoming.has-new .bell{animation:ring 2.4s ease-in-out infinite;transform-origin:50% 10%}
+@keyframes ring{0%,70%,100%{transform:rotate(0)}75%{transform:rotate(14deg)}80%{transform:rotate(-12deg)}85%{transform:rotate(8deg)}90%{transform:rotate(-5deg)}}
+@media (prefers-reduced-motion:reduce){.incoming.has-new .bell{animation:none}}
+.in-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;padding-top:6px}.in-grid>*{min-width:0}
+.in-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0 6px;border-bottom:1px solid var(--line,#E6E9F0);margin-bottom:2px}
+.in-row.is-new{background:rgba(239,89,47,.06);border-radius:10px}
+.new-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#E5484D;margin-right:6px;vertical-align:middle;flex:none}
+.req-seg{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.req-seg button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,#E6E9F0);background:#fff;border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;color:inherit}
+.req-seg button.on{background:var(--navy,#16245C);border-color:var(--navy,#16245C);color:#fff}
+.req-seg .n{opacity:.75;font-weight:700}.req-seg .nb{background:#E5484D;color:#fff;border-radius:999px;padding:1px 7px;font-size:11px}
+.tbl tr.tr-new td{background:rgba(239,89,47,.05)}.tbl tr.tr-sign td:first-child{box-shadow:inset 3px 0 0 #D99A00}
+.sign-banner{display:flex;gap:10px;align-items:flex-start;background:#FFF8E6;border:1px solid #F1D48A;border-radius:12px;padding:10px 12px;margin-bottom:16px;font-size:13.5px}
+@media (max-width:760px){.in-grid{grid-template-columns:1fr}.incoming .card-h{flex-wrap:wrap}}
 </style>
 </head>
 <body>
@@ -1033,7 +1051,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 /* ---------- State & Router ---------- */
-const st = { route:'home', loginTab:'masuk', cal:null, calSel:null, calHide:{}, calSlots:true, agFilter:{range:'upcoming', cat:'', status:'', q:''}, reqTab:'aktif', reqQ:'', inbTab:'baru', docTab:'menunggu', dcmQ:'', dcmCat:'', userQ:'', wiz:null, notifOpen:false, slotWeek:0 };
+const st = { route:'home', loginTab:'masuk', cal:null, calSel:null, calHide:{}, calSlots:true, agFilter:{range:'upcoming', cat:'', status:'', q:''}, reqType:'semua', reqTab:'aktif', reqQ:'', inbTab:'baru', docTab:'menunggu', dcmQ:'', dcmCat:'', userQ:'', wiz:null, notifOpen:false, slotWeek:0 };
 const me = () => DB.me;
 const isStaff = () => me() && ['admin','warek'].includes(me().role);
 const isAdmin = () => me() && me().role === 'admin';
@@ -1049,7 +1067,7 @@ const NAV = {
     {id:'tasks', label:'Tugas & Tindak Lanjut', icon:'checkc', count:()=>{ const c = taskCounts(); return c.late + c.today; }},
     {id:'tautan', label:'Tautan & Bahan', icon:'link'},
     {sec:'Layanan'},
-    {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(r => isWarek() ? r.status==='pertimbangan' : ['menunggu','pertimbangan'].includes(r.status)).length},
+    {id:'requests', label:'Pengajuan Masuk', icon:'inbox', count:()=>S().requests.filter(reqActionable).length},
     {id:'inbox', label:'Undangan & TTD Email', icon:'mail', count:()=>S().inbox.filter(m=>m.status==='baru').length},
     {id:'slots', label:'Slot Ketersediaan', icon:'grid'},
     {id:'documents', label:'Berkas & Tanda Tangan', icon:'pen', count:()=>S().documents.filter(d=>d.status==='menunggu').length},
@@ -1386,6 +1404,7 @@ function homeStaff(){
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
     <div class="acts">${isUtama()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
+  ${incomingCard()}
   <div class="grid g-4" style="margin-bottom:18px">
     ${kpi('cal','blue', todays.length, 'Agenda hari ini', todays.length ? `Berikutnya ${(todays.find(a=>toMin(a.end)>toMin(nowHM()))||todays[todays.length-1]).start} WIB` : 'Tidak ada agenda')}
     ${kpi('list','navy', week.length, 'Agenda minggu ini', `${fmtD(ws,{noDay:true,short:true})} – ${fmtD(we,{noDay:true,short:true})}`)}
@@ -1457,6 +1476,50 @@ function riwayatCard(list, staff){
   return `<div class="card riw"><div class="card-h"><h3>Riwayat Pengajuan</h3><span class="sub">${all.length} pengajuan · ${n(['disetujui','selesai'])} disetujui · ${n(['ditolak','dibatalkan'])} ditolak/batal</span>
     <div class="act"><button class="btn btn-sm btn-ghost" onclick="${staff ? "st.reqTab='semua';go('requests')" : "go('myreq')"}">Semua riwayat</button></div></div>
     <div class="card-b" style="padding-top:4px;padding-bottom:4px">${rows || emptyBox('inbox','Belum ada riwayat','Pengajuan yang pernah dikirim akan tercatat di sini.')}</div></div>`;
+}
+/* ---- Penanda pengajuan masuk: TTD dibedakan dari bimbingan/meeting/kegiatan ---- */
+const isSignReq = r => r && r.category === 'ttd';
+// Perlu tindakan oleh pengguna ini (admin: verifikasi; WR: keputusan + TTD langsung)
+const reqActionable = r => isWarek() ? (r.status === 'pertimbangan' || (isSignReq(r) && r.status === 'menunggu')) : isAdmin() ? ['menunggu','pertimbangan'].includes(r.status) : false;
+// "Sudah dilihat" disimpan per akun di perangkat ini (tidak mengubah data server).
+const _seenKey = () => 'ueu_seen_req_' + ((me()||{}).id || '');
+const seenSet = () => { try { return new Set(JSON.parse(localStorage.getItem(_seenKey()) || '[]')); } catch(e){ return new Set(); } };
+const reqIsNew = r => reqActionable(r) && !seenSet().has(r.id);
+function markReqSeen(id){ const s = seenSet(); if (s.has(id)) return; s.add(id); try { localStorage.setItem(_seenKey(), JSON.stringify([...s].slice(-800))); } catch(e){} }
+const signFilesOf = r => (r.attachments||[]).filter(f => f.needSign);
+function incomingRow(r){
+  const nw = reqIsNew(r), sign = isSignReq(r);
+  return `<div class="li clickable in-row ${nw?'is-new':''}" onclick="reqDetail('${r.id}')">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div class="grow"><div class="li-title">${nw?'<span class="new-dot" title="Baru"></span>':''}${esc(r.title)}</div>
+    <div class="meta"><span>${esc(r.applicant.name)}</span>${roleBadge(r.applicant.role)}${r.status==='pertimbangan'?'<span class="badge tone-purple">Keputusan WR</span>':''}</div>
+    <div class="meta" style="margin-top:3px">${sign ? `<span>${ic('pen')}${SIGN_TYPES[r.signType] ? SIGN_TYPES[r.signType].label : 'Tanda tangan'} · ${signFilesOf(r).length||r.attachments.length} berkas</span>` : `<span>${ic('clock')}${reqWhen(r)}</span>`}<span class="muted">${fmtDT(r.createdAt)}</span></div></div>${ic('right')}</div>`;
+}
+function incomingCard(){
+  if (!(isAdmin() || isWarek())) return '';
+  const act = S().requests.filter(reqActionable).sort((a,b) => (reqIsNew(b)-reqIsNew(a)) || b.createdAt.localeCompare(a.createdAt));
+  const sign = act.filter(isSignReq), meet = act.filter(r => !isSignReq(r)), nNew = act.filter(reqIsNew).length;
+  const col = (title, icon, list, type, empty) => `<div class="in-col"><div class="in-h">${ic(icon)}<b>${title}</b><span class="badge ${list.length?'tone-orange':'tone-gray'}">${list.length}</span>${list.some(reqIsNew)?`<span class="badge tone-red">${list.filter(reqIsNew).length} baru</span>`:''}</div>
+    ${list.length ? list.slice(0,5).map(incomingRow).join('') + (list.length>5?`<button class="btn btn-sm btn-ghost" style="margin-top:6px" onclick="st.reqTab='aktif';st.reqType='${type}';go('requests')">Lihat ${list.length-5} lainnya</button>`:'') : `<div class="small muted" style="padding:10px 2px">${empty}</div>`}</div>`;
+  return `<div class="card incoming ${nNew?'has-new':''}" style="margin-bottom:18px"><div class="card-h"><h3><span class="bell">${ic('bell')}</span>Pengajuan Masuk</h3>${nNew?`<span class="badge tone-red">${nNew} baru</span>`:`<span class="sub">${act.length ? act.length+' perlu tindakan' : 'Semua sudah ditindaklanjuti'}</span>`}<div class="act"><button class="btn btn-sm btn-ghost" onclick="st.reqTab='aktif';st.reqType='semua';go('requests')">Semua pengajuan</button></div></div>
+    <div class="card-b in-grid">${col('Permohonan tanda tangan','pen',sign,'ttd','Tidak ada permohonan tanda tangan.')}${col('Bimbingan, meeting & kegiatan','users',meet,'temu','Tidak ada pengajuan pertemuan/kegiatan.')}</div></div>`;
+}
+// Bubuhkan langsung dari pengajuan TTD: berkas lampiran & jenis tanda tangan terpilih otomatis.
+async function signRequest(id){
+  const r = S().requests.find(x => x.id === id); if (!r) return;
+  if (!canTte()) { toast(isAdmin() ? 'Wakil Rektor menonaktifkan pembubuhan TTE oleh admin.' : 'Anda tidak berwenang membubuhkan tanda tangan.', 'warn'); return; }
+  let docs = S().documents.filter(d => d.requestId === r.id && d.status === 'menunggu');
+  if (!docs.length){
+    const files = signFilesOf(r).length ? signFilesOf(r) : r.attachments;
+    if (!files.length) { toast('Pengajuan ini tidak memiliki berkas lampiran untuk dibubuhi.', 'warn'); return; }
+    const type = SIGN_TYPES[r.signType] && r.signType !== 'qr' ? r.signType : 'ttd';
+    for (const fl of files){
+      const d = {id:uid('doc'), title:fl.name.replace(/\.[^.]+$/,'').replace(/_/g,' '), type:'Proposal Kegiatan', from:`${r.applicant.name} (${r.applicant.unit})`, requestId:r.id, applicantUserId:r.userId, deadline: iso(addDays(parseD(todayS()),3)), priority:'normal', status:'menunggu', note:'Dari pengajuan '+r.code, files:[fl], signType:type, createdAt:nowISO()};
+      await Api.save('documents', d); docs.push(d);
+    }
+    r.status = 'disetujui'; r.decidedBy = me().name;
+    r.history = (r.history||[]).concat([{at:nowISO(), by:me().name, action:'Diproses untuk ditandatangani', note:''}]);
+    await Api.save('requests', r);
+  }
+  closeModal(); render(); tteForm(docs.map(d => d.id));
 }
 function reqMini(r){
   return `<div class="li clickable" onclick="reqDetail('${r.id}')">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div class="grow"><div class="li-title">${esc(r.title)}</div>
@@ -2745,25 +2808,31 @@ VIEWS.requests = () => {
   const tabs = [['aktif','Perlu Tindakan', r => ['menunggu','pertimbangan'].includes(r.status)], ['menunggu','Menunggu Verifikasi', r=>r.status==='menunggu'], ['pertimbangan','Keputusan WR', r=>r.status==='pertimbangan'], ['revisi','Perlu Revisi', r=>r.status==='revisi'], ['disetujui','Disetujui', r=>['disetujui','selesai'].includes(r.status)], ['ditolak','Ditolak/Batal', r=>['ditolak','dibatalkan'].includes(r.status)], ['semua','Semua', ()=>true]];
   const cur = tabs.find(t=>t[0]===st.reqTab) || tabs[0];
   const q = st.reqQ.toLowerCase();
-  const list = S().requests.filter(cur[2]).filter(r => !q || (r.title+r.applicant.name+r.code+r.applicant.unit).toLowerCase().includes(q)).sort((a,b) => b.createdAt.localeCompare(a.createdAt));
+  const segs = [['semua','Semua jenis', ()=>true, 'inbox'], ['ttd','Tanda tangan', isSignReq, 'pen'], ['temu','Bimbingan, meeting & kegiatan', r => !isSignReq(r), 'users']];
+  const seg = segs.find(x => x[0]===st.reqType) || segs[0];
+  const list = S().requests.filter(cur[2]).filter(seg[2]).filter(r => !q || (r.title+r.applicant.name+r.code+r.applicant.unit).toLowerCase().includes(q)).sort((a,b) => (reqIsNew(b)-reqIsNew(a)) || b.createdAt.localeCompare(a.createdAt));
   return `<div class="tabs">${tabs.map(t => `<button class="${t[0]===cur[0]?'on':''}" onclick="st.reqTab='${t[0]}';render()">${t[1]} <span class="n">${S().requests.filter(t[2]).length}</span></button>`).join('')}</div>
+  <div class="req-seg" role="tablist" aria-label="Jenis pengajuan">${segs.map(x => { const inTab = S().requests.filter(cur[2]).filter(x[2]), nb = inTab.filter(reqIsNew).length; return `<button role="tab" aria-selected="${x[0]===seg[0]}" class="${x[0]===seg[0]?'on':''}" onclick="st.reqType='${x[0]}';render()">${ic(x[3])}${x[1]} <span class="n">${inTab.length}</span>${nb?`<span class="nb">${nb} baru</span>`:''}</button>`; }).join('')}</div>
   <div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari kode, nama, judul, instansi…" value="${esc(st.reqQ)}" oninput="st.reqQ=this.value;rerenderKeepFocus(this)" aria-label="Cari pengajuan"></div><div class="grow"></div><span class="small muted">${list.length} pengajuan</span></div>
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Kode</th><th>Pemohon</th><th>Keperluan</th><th>Waktu diminta</th><th>Diajukan</th><th>Status</th></tr></thead><tbody>
-  ${list.map(r => `<tr onclick="reqDetail('${r.id}')"><td style="white-space:nowrap"><span class="b">${esc(r.code)}</span></td>
+  ${list.map(r => `<tr class="${reqIsNew(r)?'tr-new':''} ${isSignReq(r)?'tr-sign':''}" onclick="reqDetail('${r.id}')"><td style="white-space:nowrap">${reqIsNew(r)?'<span class="new-dot" title="Baru"></span>':''}<span class="b">${esc(r.code)}</span></td>
     <td><div class="row">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div><div class="t1">${esc(r.applicant.name)}</div><div class="t2">${esc(ROLES[r.applicant.role].label)} · ${esc(r.applicant.unit)}</div></div></div></td>
-    <td><div class="t1">${esc(r.title)}</div><div style="margin-top:3px">${catChip(r.category)} ${r.attachments.length?`<span class="xs muted">${ic('file')} ${r.attachments.length} berkas</span>`:''}</div></td>
+    <td><div class="t1">${esc(r.title)}</div><div style="margin-top:3px">${catChip(r.category)} ${isSignReq(r)?`<span class="badge tone-amber">${ic('pen')}${SIGN_TYPES[r.signType]&&r.signType!=='qr'?SIGN_TYPES[r.signType].label:'Tanda tangan'}</span> `:''}${r.attachments.length?`<span class="xs muted">${ic('file')} ${r.attachments.length} berkas</span>`:''}</div></td>
     <td><div class="small">${reqWhen(r)}</div>${r.slotId?'<div class="t2">Slot tersedia</div>':r.date?'<div class="t2">Usulan pemohon</div>':''}</td>
     <td class="small muted">${fmtDT(r.createdAt)}</td><td>${badge(r.status, RSTAT)}</td></tr>`).join('')}</tbody></table>`
     : emptyBox('inbox','Tidak ada pengajuan', cur[0]==='aktif' ? 'Semua pengajuan sudah ditindaklanjuti.' : 'Belum ada pengajuan pada kategori ini.')}</div></div>`;
 };
 function reqDetail(id){
   const r = S().requests.find(x=>x.id===id); if (!r) return;
+  markReqSeen(r.id);
+  const sign = isSignReq(r), pendDocs = S().documents.filter(d => d.requestId === r.id && d.status === 'menunggu');
   const ag = r.agendaId ? S().agenda.find(a=>a.id===r.agendaId) : null;
   const conf = r.date && ['menunggu','pertimbangan'].includes(r.status) ? conflictsOf(r) : [];
   const canAct = ['menunggu','pertimbangan'].includes(r.status) && (isAdmin() || isWarek());
   const t = REQ_TYPES.find(x=>x.id===r.category);
   modal({drawer:true, title:esc(r.title), sub:`${esc(r.code)} · diajukan ${fmtDT(r.createdAt)}`, body:`
     <div class="row wrap" style="margin-bottom:16px">${badge(r.status,RSTAT)}${catChip(r.category)}${r.needMeeting?'':'<span class="badge tone-gray">Tanpa pertemuan</span>'}</div>
+    ${sign ? `<div class="sign-banner">${ic('pen')}<div><b>Permohonan tanda tangan</b> — ${signFilesOf(r).length||r.attachments.length} berkas terlampir${SIGN_TYPES[r.signType]&&r.signType!=='qr'?` · diminta: <b>${SIGN_TYPES[r.signType].label}</b>`:''}. ${canAct||pendDocs.length ? (canTte() ? 'Tekan <b>Bubuhkan Tanda Tangan</b>: berkas lampiran langsung terpilih, lalu pilih jenis (tanda tangan / tanda tangan + cap / paraf).' : 'Pembubuhan oleh admin sedang dinonaktifkan WR — teruskan ke Wakil Rektor.') : ''}</div></div>` : ''}
     ${conf.length?`<div class="alert warn">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>esc(a.title)+' ('+a.start+'–'+a.end+')').join('; ')}. Sesuaikan waktu saat menyetujui.</div></div>`:''}
     ${r.adminNote && ['revisi','ditolak'].includes(r.status) ? `<div class="notebox" style="margin-bottom:16px"><b>Catatan:</b> ${esc(r.adminNote)}</div>`:''}
     <div class="sec"><h4>Biodata pemohon</h4><div class="row" style="margin-bottom:12px">${avatar(r.applicant.name,'lg',fotoUser(r.userId))}<div><div class="b">${esc(r.applicant.name)}</div><div class="small muted">${esc(r.applicant.jabatan||'')}</div></div><span class="right">${roleBadge(r.applicant.role)}</span></div>
@@ -2781,7 +2850,9 @@ function reqDetail(id){
     <div class="sec"><h4>Berkas pendukung</h4>${r.attachments.length ? filesList(r.attachments) : '<div class="small muted">Tidak ada berkas.</div>'}</div>
     ${ag?`<div class="sec"><h4>Agenda terkait</h4><div class="li clickable" onclick="agendaDetail('${ag.id}')"><div class="grow"><div class="li-title">${esc(ag.title)}</div><div class="meta"><span>${fmtD(ag.date,{short:true})}, ${timeStr(ag)}</span>${badge(ag.status,ASTAT)}</div></div>${ic('right')}</div></div>`:''}
     <div class="sec"><h4>Riwayat</h4><ul class="hist">${(r.history||[]).map(h => `<li><b>${esc(h.action)}</b><span class="muted">${esc(h.by)} · ${fmtDT(h.at)}</span>${h.note?`<div style="margin-top:3px">${esc(h.note)}</div>`:''}</li>`).join('')}</ul></div>`,
-    foot: canAct ? `<button class="btn btn-danger" onclick="decideForm('${r.id}','tolak')">${ic('x')}Tolak</button><button class="btn btn-ghost" onclick="decideForm('${r.id}','revisi')">${ic('undo')}Minta Revisi</button>${isAdmin() && r.status==='menunggu' ? `<button class="btn btn-ghost" onclick="decideForm('${r.id}','teruskan')">${ic('fwd')}Teruskan ke WR</button>`:''}<span style="flex:1"></span><button class="btn btn-success" onclick="decideForm('${r.id}','setuju')">${ic('check')}Setujui & Jadwalkan</button>`
+    foot: canAct && sign ? `<button class="btn btn-danger" onclick="decideForm('${r.id}','tolak')">${ic('x')}Tolak</button><button class="btn btn-ghost" onclick="decideForm('${r.id}','revisi')">${ic('undo')}Minta Revisi</button>${isAdmin() && r.status==='menunggu' ? `<button class="btn btn-ghost" onclick="decideForm('${r.id}','teruskan')">${ic('fwd')}Teruskan ke WR</button>`:''}<span style="flex:1"></span><button class="btn btn-success" id="bSignReq" ${canTte()?'':'disabled title="Pembubuhan oleh admin dinonaktifkan WR"'} onclick="signRequest('${r.id}')">${ic('pen')}Bubuhkan Tanda Tangan</button>`
+      : sign && pendDocs.length && canTte() ? `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button><span style="flex:1"></span><button class="btn btn-success" onclick="signRequest('${r.id}')">${ic('pen')}Lanjutkan Pembubuhan</button>`
+      : canAct ? `<button class="btn btn-danger" onclick="decideForm('${r.id}','tolak')">${ic('x')}Tolak</button><button class="btn btn-ghost" onclick="decideForm('${r.id}','revisi')">${ic('undo')}Minta Revisi</button>${isAdmin() && r.status==='menunggu' ? `<button class="btn btn-ghost" onclick="decideForm('${r.id}','teruskan')">${ic('fwd')}Teruskan ke WR</button>`:''}<span style="flex:1"></span><button class="btn btn-success" onclick="decideForm('${r.id}','setuju')">${ic('check')}Setujui & Jadwalkan</button>`
       : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
 }
 function decideForm(id, kind){
@@ -4212,6 +4283,14 @@ function cancelMyReq(id){
   else if (/[?&]ajukan\b/.test(location.search) || location.hash === '#ajukan') setTimeout(bukaAjukan, 0);
   if (!SERVER && !DB.me) st.route = 'home';
   render();
+  setInterval(async () => {   // pengajuan baru masuk -> muat ulang data & beri tanda
+    if (!SERVER || !DB.token || !me() || !(isAdmin() || isWarek()) || document.hidden || document.querySelector('#ovl') || document.querySelector('#content form') || document.activeElement.matches('input,textarea,select')) return;
+    const before = new Set(S().requests.map(r => r.id));
+    try { await Api.reload(); } catch(e){ return; }
+    const fresh = S().requests.filter(r => !before.has(r.id) && reqActionable(r));
+    render();
+    if (fresh.length) toast(fresh.length === 1 ? `Pengajuan baru: ${fresh[0].title}${isSignReq(fresh[0]) ? ' (tanda tangan)' : ''}` : `${fresh.length} pengajuan baru masuk.`, 'info');
+  }, 90000);
   setInterval(() => { if (me() && !document.querySelector('#ovl') && !document.querySelector('#content form') && st.route!=='new' && !document.activeElement.matches('input,textarea,select')) render(); }, 60000);
 })();
 </script>

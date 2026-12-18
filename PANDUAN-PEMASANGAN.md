@@ -249,6 +249,14 @@ Nama pada TTE: **Dr. Mury Kuswari, S.Pd., M.Si** (dapat diubah WR di *Profil Say
 
 > **Catatan hukum.** TTE ini termasuk *tanda tangan elektronik tidak tersertifikasi*. Menurut Pasal 11 UU ITE dan PP No. 71 Tahun 2019, tanda tangan semacam ini tetap memiliki kekuatan hukum selama memenuhi syaratnya: terkait hanya dengan penanda tangan, berada dalam kuasa penanda tangan, serta perubahan tanda tangan dan dokumen dapat diketahui. Sistem ini dirancang memenuhi syarat-syarat tersebut, dan cocok untuk surat internal, rekomendasi, pengesahan proposal, dan sejenisnya. Untuk dokumen yang memerlukan kekuatan pembuktian tertinggi (kontrak dengan pihak luar, ijazah, dokumen ke kementerian), gunakan **TTE tersertifikasi** dari Penyelenggara Sertifikasi Elektronik (PSrE) berinduk Kominfo, misalnya BSrE–BSSN. Sebaiknya terbitkan juga **SK/Peraturan Rektor** yang menetapkan TTE ber-QR ini sebagai pengganti tanda tangan basah di lingkungan UEU.
 
+## Pengajuan Masuk (penanda ajuan baru)
+
+- Beranda Wakil Rektor dan admin menampilkan kartu **Pengajuan Masuk** (lonceng berdering bila ada yang baru) dengan dua kolom terpisah: **Permohonan tanda tangan** dan **Bimbingan, meeting & kegiatan**. Ajuan yang belum dibuka diberi titik merah **baru** (tersimpan per akun di perangkat masing-masing).
+- Menu *Pengajuan Masuk* punya pilihan **Semua jenis / Tanda tangan / Bimbingan, meeting & kegiatan**; ajuan baru tampil paling atas.
+- Di Mode Server, data diperiksa otomatis tiap 90 detik dan muncul pemberitahuan bila ada ajuan baru.
+- Pengajuan **tanda tangan** langsung punya tombol **Bubuhkan Tanda Tangan** (tanpa langkah "Setujui & Jadwalkan"): berkas lampiran terpilih otomatis, jenis yang diminta (tanda tangan / tanda tangan + cap / paraf) sudah terpilih dan bisa diganti. Bisa dilakukan Wakil Rektor atau admin rektorat (bila mandat aktif). Hasilnya mengikuti alur TTE yang sudah ada: tersimpan di Arsip Berkas TTD, dikirim ke email pemohon sebagai lampiran, dan dapat diunduh pemohon di dashboard.
+- Spesimen tanda tangan, cap, dan paraf yang sudah diunggah di *Profil & Biodata* dipakai apa adanya; fitur ini tidak mengubah atau mengganti spesimen.
+
 ## Rapat, Notulen & Rapat Lanjutan
 
 Menu **Rapat & Notulen** menampilkan semua rapat per **topik**, sehingga Wakil Rektor dapat melihat satu topik rapat secara utuh dari pertemuan pertama sampai terakhir.
