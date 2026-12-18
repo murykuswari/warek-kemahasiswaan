@@ -2864,9 +2864,11 @@ function reqDetail(id){
       <dt>Keperluan</dt><dd style="font-weight:500">${esc(r.purpose).replace(/\n/g,'<br>')}</dd>
     </dl></div>
     <div class="sec"><h4>Berkas pendukung</h4>${r.attachments.length ? filesList(r.attachments) : '<div class="small muted">Tidak ada berkas.</div>'}</div>
+    ${reqDocsHtml(r)}
     ${ag?`<div class="sec"><h4>Agenda terkait</h4><div class="li clickable" onclick="agendaDetail('${ag.id}')"><div class="grow"><div class="li-title">${esc(ag.title)}</div><div class="meta"><span>${fmtD(ag.date,{short:true})}, ${timeStr(ag)}</span>${badge(ag.status,ASTAT)}</div></div>${ic('right')}</div></div>`:''}
     <div class="sec"><h4>Riwayat</h4><ul class="hist">${(r.history||[]).map(h => `<li><b>${esc(h.action)}</b><span class="muted">${esc(h.by)} · ${fmtDT(h.at)}</span>${h.note?`<div style="margin-top:3px">${esc(h.note)}</div>`:''}</li>`).join('')}</ul></div>`,
     foot: canAct && sign ? `<button class="btn btn-danger" onclick="decideForm('${r.id}','tolak')">${ic('x')}Tolak</button><button class="btn btn-ghost" onclick="decideForm('${r.id}','revisi')">${ic('undo')}Minta Revisi</button>${isAdmin() && r.status==='menunggu' ? `<button class="btn btn-ghost" onclick="decideForm('${r.id}','teruskan')">${ic('fwd')}Teruskan ke WR</button>`:''}<span style="flex:1"></span><button class="btn btn-success" id="bSignReq" ${canTte()?'':'disabled title="Pembubuhan oleh admin dinonaktifkan WR"'} onclick="signRequest('${r.id}')">${ic('pen')}Bubuhkan Tanda Tangan</button>`
+      : reqSignedDocs(r).some(bisaUlang) ? `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button><span style="flex:1"></span><button class="btn btn-primary" id="bRevReq" onclick="revisiTtdReq('${r.id}')">${ic('pen')}Revisi Tanda Tangan</button>`
       : sign && pendDocs.length && canTte() ? `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button><span style="flex:1"></span><button class="btn btn-success" onclick="signRequest('${r.id}')">${ic('pen')}Lanjutkan Pembubuhan</button>`
       : canAct ? `<button class="btn btn-danger" onclick="decideForm('${r.id}','tolak')">${ic('x')}Tolak</button><button class="btn btn-ghost" onclick="decideForm('${r.id}','revisi')">${ic('undo')}Minta Revisi</button>${isAdmin() && r.status==='menunggu' ? `<button class="btn btn-ghost" onclick="decideForm('${r.id}','teruskan')">${ic('fwd')}Teruskan ke WR</button>`:''}<span style="flex:1"></span><button class="btn btn-success" onclick="decideForm('${r.id}','setuju')">${ic('check')}Setujui & Jadwalkan</button>`
       : `<button class="btn btn-ghost" onclick="closeModal()">Tutup</button>`});
@@ -3356,8 +3358,26 @@ async function bubuhkanGambar(dataUrl, mime, s, pos){
 }
 
 
+
+/* Revisi tanda tangan langsung dari detail pengajuan */
+const reqSignedDocs = r => S().documents.filter(d => d.requestId === r.id && ['ditandatangani','diambil'].includes(d.status));
+function reqDocsHtml(r){
+  if (!isStaff()) return '';
+  const docs = S().documents.filter(d => d.requestId === r.id && (['ditandatangani','diambil'].includes(d.status) || d.resign)); if (!docs.length) return '';
+  return `<div class="sec"><h4>Berkas yang sudah ditandatangani</h4>${docs.map(d => `<div class="ulang-h">
+    <div class="row wrap" style="gap:6px"><b class="small">${esc(d.title)}</b><span class="badge tone-gray">${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span class="xs muted">${esc(d.tteCode)}</span>`:''}${(d.signHistory||[]).length?`<span class="badge tone-amber">direvisi ${d.signHistory.length}×</span>`:''}</div>
+    ${d.resign ? `<div class="xs" style="color:#8A5A00;margin-top:4px">Revisi tanda tangan belum selesai — tanda tangan lama masih berlaku.</div>` : `<div class="xs muted" style="margin-top:2px">${d.signedAt ? 'Ditandatangani ' + fmtDT(d.signedAt) : ''}${d.sentAt ? ' · dikirim ke ' + esc(d.sentTo||'pemohon') : ''}</div>`}
+    ${(d.signedFiles||[]).length ? `<div style="margin-top:6px">${tombolBerkas(d.signedFiles)}</div>` : ''}
+    <div class="row wrap" style="gap:6px;margin-top:6px">${bisaUlang(d) ? `<button class="btn btn-sm btn-primary" onclick="resignForm('${d.id}')">${ic('pen')}Revisi tanda tangan</button>` : ''}${d.resign && canTte() ? `<button class="btn btn-sm btn-primary" onclick="tteForm(['${d.id}'])">${ic('pen')}Lanjutkan revisi</button><button class="btn btn-sm btn-ghost" onclick="batalUlang('${d.id}')">Batalkan revisi</button>` : ''}<button class="btn btn-sm btn-ghost" onclick="docDetail('${d.id}')">${ic('file')}Detail & riwayat</button></div></div>`).join('')}</div>`;
+}
+function revisiTtdReq(id){
+  const r = S().requests.find(x => x.id === id); const docs = reqSignedDocs(r).filter(bisaUlang);
+  if (docs.length === 1) return resignForm(docs[0].id);
+  modal({title:'Revisi Tanda Tangan', sub:'Pilih berkas yang akan direvisi', body:`<div class="stack" style="gap:8px">${docs.map(d => `<div class="li clickable" onclick="resignForm('${d.id}')">${ic('file')}<div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span>${esc(d.tteCode)}</span>`:''}</div></div>${ic('right')}</div>`).join('')}</div>`,
+    foot:`<button class="btn btn-ghost" onclick="reqDetail('${r.id}')">${ic('left')}Kembali</button>`});
+}
 /* ===== Tanda tangan ulang (koreksi tanda tangan / revisi berkas) ===== */
-const bisaUlang = d => d && ['ditandatangani','diambil'].includes(d.status) && d.tteId && canTte() && !d.resign;
+const bisaUlang = d => d && ['ditandatangani','diambil'].includes(d.status) && canTte() && !d.resign;
 function resignForm(docId){
   const d = S().documents.find(x => x.id === docId); if (!d) return;
   if (!canTte()) { toast('Anda tidak berwenang membubuhkan tanda tangan.', 'warn'); return; }
