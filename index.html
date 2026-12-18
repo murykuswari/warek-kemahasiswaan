@@ -485,6 +485,20 @@ textarea.input{min-height:90px;resize:vertical}
 .tbl tr.tr-new td{background:rgba(239,89,47,.05)}.tbl tr.tr-sign td:first-child{box-shadow:inset 3px 0 0 #D99A00}
 .sign-banner{display:flex;gap:10px;align-items:flex-start;background:#FFF8E6;border:1px solid #F1D48A;border-radius:12px;padding:10px 12px;margin-bottom:16px;font-size:13.5px}
 @media (max-width:760px){.in-grid{grid-template-columns:1fr}.incoming .card-h{flex-wrap:wrap}}
+
+/* Pratinjau posisi tanda tangan */
+.pos-load{display:flex;gap:10px;align-items:center;justify-content:center;padding:60px 0;color:var(--muted,#64748B)}
+.pos-files{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.pos-files button{display:inline-flex;gap:6px;align-items:center;border:1px solid var(--line,#E6E9F0);background:#fff;border-radius:999px;padding:5px 11px;font:inherit;font-size:12.5px;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pos-files button.on{border-color:var(--navy,#16245C);background:#EEF2FB;font-weight:700}
+.pos-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.pos-stage{position:relative;width:100%;max-width:620px;margin:0 auto;background:#fff;border:1px solid var(--line,#E6E9F0);box-shadow:0 4px 18px rgba(15,23,42,.10);overflow:hidden;touch-action:none;user-select:none}
+.pos-page{position:absolute;inset:0;width:100%;height:100%;display:block}
+.pos-nop{position:absolute;left:8px;right:8px;top:8px;font-size:12px;color:#8A5A00;background:#FFF8E6;border:1px solid #F1D48A;border-radius:8px;padding:6px 8px}
+.pos-box{position:absolute;outline:2px dashed #EF592F;outline-offset:2px;background:rgba(239,89,47,.06);cursor:move;touch-action:none}
+.pos-box:focus-visible{outline:3px solid #0876B9}.pos-box.drag{background:rgba(239,89,47,.12)}
+.pos-box img{width:100%;height:100%;display:block;pointer-events:none}
+.pos-h{position:absolute;right:-9px;bottom:-9px;width:18px;height:18px;border-radius:50%;background:#EF592F;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);cursor:nwse-resize}
+.pos-ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:12px 0 6px;justify-content:center}
+.pos-sz{display:inline-flex;align-items:center;gap:8px;margin-left:6px}.pos-sz input{width:130px}
 </style>
 </head>
 <body>
@@ -3142,7 +3156,7 @@ function tteForm(ids, opt={}){
   if (!canTte()) { toast(isAdmin() ? 'Wakil Rektor menonaktifkan pembubuhan TTE oleh admin.' : 'Anda tidak berwenang membubuhkan tanda tangan elektronik.', 'warn'); return; }
   const kurang = [...new Set(docs.flatMap(x => perluSpesimen(signTypeOf(x))))].filter(k => !spesimen()[k]);
   if (kurang.length) { toast(`Spesimen ${kurang.map(k=>SPES_LABEL[k].toLowerCase()).join(' & ')} Wakil Rektor belum diunggah. ${isWarek() ? 'Unggah di Profil & Biodata.' : 'Minta Wakil Rektor mengunggahnya di Profil & Biodata.'}`, 'warn'); if (isWarek()) go('profile'); return; }
-  st.tteCtx = {ids:docs.map(d=>d.id), inboxId:opt.inboxId||''};
+  st.tteCtx = {ids:docs.map(d=>d.id), inboxId:opt.inboxId||''}; st.posisi = null;
   const one = docs.length === 1, d = docs[0];
   const jenis = [...new Set(docs.map(signTypeOf))];
   modal({title: one ? 'Tanda Tangan Elektronik' : `Tanda Tangan Elektronik — ${docs.length} berkas`, sub: one ? esc(d.title) : 'Setiap berkas mendapat kode TTE dan QR tersendiri.', body:`
@@ -3158,7 +3172,7 @@ function tteForm(ids, opt={}){
       <div class="field"><label>Kata sandi akun Anda <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="current-password"><span class="hint">Konfirmasi bahwa Anda sendiri yang ${isAdmin()?'membubuhkan tanda tangan atas mandat Wakil Rektor':'menandatangani'}.</span></div>
       <label class="check"><input type="checkbox" name="agree">${isAdmin() ? 'Saya menyatakan dokumen ini telah diperiksa dan disetujui untuk disahkan atas nama Wakil Rektor Bidang Kemahasiswaan.' : 'Saya telah membaca dan menyetujui isi dokumen ini, serta membubuhkan tanda tangan elektronik sebagai pengganti tanda tangan basah.'}</label>
     </form>`,
-    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" id="bTte" onclick="doTte()">${ic('pen')}${one ? 'Tanda Tangani Secara Elektronik' : `Tanda Tangani ${docs.length} Berkas`}</button>`});
+    foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" id="bTte" onclick="doTte()">${ic('pen')}${posFiles(docs.map(x=>x.id)).length ? 'Lanjut: Pratinjau & Atur Posisi' : one ? 'Tanda Tangani Secara Elektronik' : `Tanda Tangani ${docs.length} Berkas`}</button>`});
 }
 async function doTte(){
   const c = st.tteCtx; const f = formData('fTte');
@@ -3168,6 +3182,10 @@ async function doTte(){
     const kurang = perluSpesimen(f.signType).filter(k => !spesimen()[k]);
     if (kurang.length) { toast(`Spesimen ${kurang.map(k=>SPES_LABEL[k].toLowerCase()).join(' & ')} Wakil Rektor belum diunggah.`, 'warn'); return; }
   }
+  if (!c.posMap && posFiles(c.ids, f.signType).length) { await bukaPosisi(c, f); return; }
+  await jalankanTte(c, f);
+}
+async function jalankanTte(c, f){
   await busy('#bTte', async () => {
     if (f.signType) for (const id of c.ids) { const d = S().documents.find(x => x.id === id); if (d && signTypeOf(d) !== f.signType) await Api.save('documents', {...d, signType:f.signType}); }
     const sigs = [];
@@ -3175,8 +3193,9 @@ async function doTte(){
       const no = c.ids.length > 1 && f.docNo ? `${f.docNo}-${String(i+1).padStart(3,'0')}` : f.docNo;
       const r = await Api.signTte(c.ids[i], f.pass, no);
       sigs.push(r.sig); const b = $('#bTte'); if (b) b.lastChild.textContent = ` Membubuhkan pada berkas ${i+1}/${c.ids.length}…`;
-      await afterSigned(r.doc, r.sig, {kirim: !!f.kirim});
+      await afterSigned(r.doc, r.sig, {kirim: !!f.kirim, posMap: c.posMap});
     }
+    c.posMap = null; st.posisi = null;
     tteResult(sigs.map(s=>s.id), c.inboxId);
   });
 }
@@ -3298,39 +3317,168 @@ async function capTtdPng(s){
   return c.toDataURL('image/png');
 }
 const footerTtd = s => `Ditandatangani secara elektronik oleh ${s.signerName}, ${s.signerTitle} Universitas Esa Unggul, ${fmtDT(s.signedAt)} WIB. Kode ${s.code}. Cek keabsahan: ${verifyUrl(s.code)}`;
-async function bubuhkanPdf(b64, s){
+// pos (opsional): {page, x, y, w} pecahan dari lebar/tinggi halaman, titik kiri-atas cap.
+async function bubuhkanPdf(b64, s, pos){
   const L = await muatPdfLib();
   const pdf = await L.PDFDocument.load(b64Bytes(b64), {ignoreEncryption:true});
   const capImg = await pdf.embedPng(b64Bytes((await capTtdPng(s)).split(',')[1]));
   const font = await pdf.embedFont(L.StandardFonts.Helvetica);
   const pages = pdf.getPages(), last = pages[pages.length - 1], {width, height} = last.getSize();
-  const lebar = Math.min(sigType(s) === 'paraf' ? 90 : 210, width * 0.38), tinggi = lebar * capImg.height / capImg.width;
-  last.drawImage(capImg, {x: width - lebar - 42, y: 40, width: lebar, height: tinggi});
+  if (pos && pages[pos.page]) {
+    const pg = pages[pos.page], z = pg.getSize(), lb = pos.w * z.width, tg = lb * capImg.height / capImg.width;
+    pg.drawImage(capImg, {x: pos.x * z.width, y: z.height - pos.y * z.height - tg, width: lb, height: tg});
+  } else {
+    const lebar = Math.min(sigType(s) === 'paraf' ? 90 : 210, width * 0.38), tinggi = lebar * capImg.height / capImg.width;
+    last.drawImage(capImg, {x: width - lebar - 42, y: 40, width: lebar, height: tinggi});
+  }
   const teks = footerTtd(s).replace(/[^\x20-\x7E]/g, ' ');
   pages.forEach(pg => { const w = pg.getSize().width; let size = 6.5; while (font.widthOfTextAtSize(teks, size) > w - 40 && size > 4) size -= .25;
     pg.drawText(teks, {x: 20, y: 12, size, font, color: L.rgb(0.39, 0.45, 0.55)}); });
   return bytesB64(await pdf.save());
 }
-async function bubuhkanGambar(dataUrl, mime, s){
+async function bubuhkanGambar(dataUrl, mime, s, pos){
   const img = await muatGambar(dataUrl), cap = await muatGambar(await capTtdPng(s));
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
   const lebar = Math.min(c.width * (sigType(s) === 'paraf' ? .14 : .34), cap.width), tinggi = lebar * cap.height / cap.width, pad = c.width * .04;
-  g.drawImage(cap, c.width - lebar - pad, c.height - tinggi - pad * 1.2, lebar, tinggi);
+  if (pos) { const lb = pos.w * c.width; g.drawImage(cap, pos.x * c.width, pos.y * c.height, lb, lb * cap.height / cap.width); }
+  else g.drawImage(cap, c.width - lebar - pad, c.height - tinggi - pad * 1.2, lebar, tinggi);
   const fs = Math.max(10, Math.round(c.width / 110)); g.font = fs + 'px Arial'; g.fillStyle = '#64748B'; g.fillText(footerTtd(s), pad * .5, c.height - fs * .6, c.width - pad);
   return c.toDataURL(mime === 'image/png' ? 'image/png' : 'image/jpeg', .92);
 }
+
+/* ===== Pratinjau & atur posisi tanda tangan sebelum dibubuhkan ===== */
+const PDFJS_BASE = window.PDFJS_BASE || PDFLIB_URL.replace(/[^/]*$/, '') + 'pdfjs/';
+let _pdfjsP = null;
+function muatPdfJs(){
+  if (_pdfjsP) return _pdfjsP;
+  _pdfjsP = new Promise((res, rej) => { if (window.pdfjsLib) return res(window.pdfjsLib); const sc = document.createElement('script'); sc.src = PDFJS_BASE + 'pdf.min.js'; sc.onload = () => window.pdfjsLib ? res(window.pdfjsLib) : rej(new Error('Pratinjau PDF gagal dimuat.')); sc.onerror = () => rej(new Error('Pratinjau PDF gagal dimuat.')); document.head.appendChild(sc); })
+    .then(async L => { try { const t = await (await fetch(PDFJS_BASE + 'pdf.worker.min.js')).text(); L.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob([t], {type:'text/javascript'})); } catch(e){ L.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.js'; } return L; })
+    .catch(e => { _pdfjsP = null; throw e; });
+  return _pdfjsP;
+}
+const posKey = (d, f) => d.id + '|' + (f.id || f.url && String(f.url).slice(0, 80) || f.name);
+const isPdfF = f => /\.pdf$/i.test(f.name || '') || f.mime === 'application/pdf';
+const isImgF = f => /\.(jpe?g|png)$/i.test(f.name || '') || /^image\/(jpeg|png)$/.test(f.mime || '');
+function posFiles(ids, typeOverride){
+  return [].concat(ids).map(id => S().documents.find(x => x.id === id)).filter(Boolean).flatMap(d => (d.files || [])
+    .filter(f => (f.id || (f.url && String(f.url).startsWith('data:'))) && (isPdfF(f) || isImgF(f)))
+    .map(f => ({d, f, key: posKey(d, f), type: SIGN_TYPES[typeOverride] ? typeOverride : signTypeOf(d)})));
+}
+const sigContoh = type => { const w = warekUser(); return {signType:type, code:'UEU-TTE-XXXX-XXXX', signerName:warekSignName(), signerTitle:w.jabatan || 'Wakil Rektor Bidang Kemahasiswaan', actorName:me().name, actorRole:me().role, signedAt:nowISO(), status:'valid'}; };
+// Lebar bawaan (proporsional terhadap lebar halaman, dalam poin PDF ~ A4 595pt)
+const lebarAuto = (type, W) => Math.min(type === 'paraf' ? 90 : type === 'qr' ? 190 : 210, W * (type === 'paraf' ? .16 : .38)) / W;
+const KATA_KUNCI = /(hormat\s+(kami|saya)|salam|mengetahui|menyetujui|disetujui|disahkan|mengesahkan|wakil\s+rektor|a\.?\s?n\.?\s+rektor)/i;
+async function posisiOtomatis(it){
+  const pg = it.pages[it.pageIx], W = pg.w, H = pg.h, w = lebarAuto(it.type, W), h = w * W * it.ratio / H, foot = 26 / H;
+  const pas = (x, y) => ({page: it.pageIx, w, x: Math.min(Math.max(x, .03), 1 - w - .03), y: Math.min(Math.max(y, .03), 1 - h - foot)});
+  if (it.type === 'paraf') return pas(1 - w - .06, 1 - h - foot - .02);
+  // 1) cari baris penanda blok tanda tangan (Hormat kami, Mengetahui, Wakil Rektor, …) -> letakkan tepat di bawahnya
+  if (it.pdf) try {
+    const page = await it.pdf.getPage(it.pageIx + 1), vp = page.getViewport({scale:1}), tc = await page.getTextContent();
+    const hit = tc.items.filter(t => t.str && KATA_KUNCI.test(t.str) && !/(kepada|yth|perihal|hal\s*:|tembusan)/i.test(t.str)).map(t => { const [x, y] = vp.convertToViewportPoint(t.transform[4], t.transform[5]); return {x: x / vp.width, y: y / vp.height}; }).filter(t => t.y > .12);
+    if (hit.length) { const a = hit.sort((p, q) => q.y - p.y)[0]; return pas(a.x, a.y + 6 / H); }
+  } catch(e){}
+  // 2) cari ruang kosong di bawah isi terakhir pada hasil render
+  if (it.canvas) try {
+    const c = it.canvas, g = c.getContext('2d'), d = g.getImageData(0, 0, c.width, c.height).data, rows = Math.floor(c.height * .95);
+    let last = 0; for (let y = 0; y < rows; y++){ let ink = 0; for (let x = 0; x < c.width; x += 2){ const i = (y * c.width + x) * 4; if (d[i] + d[i+1] + d[i+2] < 600) { if (++ink > 2) break; } } if (ink > 2) last = y; }
+    const ly = last / c.height + .015; if (ly + h < 1 - foot) return pas(.56, ly);
+  } catch(e){}
+  return pas(1 - w - .07, 1 - h - foot - .02);
+}
+async function siapkanBerkasPos(it){
+  if (it.ready) return;
+  const b = await Api.ambilBerkas(it.f); it.stamp = await capTtdPng(sigContoh(it.type));
+  const st0 = await muatGambar(it.stamp); it.ratio = st0.height / st0.width;
+  if (isPdfF(it.f)) {
+    const lib = await muatPdfLib(); const doc = await lib.PDFDocument.load(b64Bytes(b.b64), {ignoreEncryption:true});
+    it.pages = doc.getPages().map(p => { const z = p.getSize(); return {w:z.width, h:z.height}; });
+    try { const L = await muatPdfJs(); it.pdf = await L.getDocument({data: b64Bytes(b.b64), isEvalSupported:false, disableFontFace:false}).promise; } catch(e){ it.pdf = null; it.noPrev = errMsg(e); }
+  } else {
+    const im = await muatGambar(`data:${b.mime};base64,${b.b64}`); it.img = im.src; it.pages = [{w:im.width, h:im.height}];
+  }
+  it.pageIx = it.pages.length - 1; it.ready = true;
+}
+async function bukaPosisi(c, f){
+  const items = posFiles(c.ids, f.signType);
+  st.posisi = {c, f, items, cur:0};
+  modal({title:'Pratinjau & Atur Posisi Tanda Tangan', sub:'Posisi diatur otomatis. Geser kotak untuk memindahkan, tarik sudutnya untuk mengubah ukuran.', size:'lg', body:`<div id="posWrap"><div class="pos-load"><span class="spinner"></span> Menyiapkan pratinjau berkas…</div></div>`,
+    foot:`<button class="btn btn-ghost" onclick="kembaliKeTte()">${ic('undo')}Kembali</button><span style="flex:1"></span><button class="btn btn-success" id="bPosOk" onclick="setujuiPosisi()">${ic('check')}Setujui & Tanda Tangani</button>`});
+  await tampilPosisi(0);
+}
+function kembaliKeTte(){ const p = st.posisi; if (!p) return closeModal(); const f = p.f; tteForm(p.c.ids, {inboxId:p.c.inboxId}); st.posisi = p; const fm = document.getElementById('fTte'); if (fm) { if (f.signType && fm.signType) fm.signType.value = f.signType; if (fm.docNo) fm.docNo.value = f.docNo || ''; if (fm.kirim) fm.kirim.checked = !!f.kirim; } }
+async function tampilPosisi(ix){
+  const p = st.posisi; if (!p) return; p.cur = ix; const it = p.items[ix], box = document.getElementById('posWrap'); if (!box) return;
+  try { await siapkanBerkasPos(it); } catch(e){ box.innerHTML = `<div class="alert warn">${ic('alert')}<div>Pratinjau berkas <b>${esc(it.f.name)}</b> tidak dapat dibuka (${esc(errMsg(e))}). Tanda tangan akan dibubuhkan di posisi bawaan (kanan bawah halaman terakhir).</div></div>`; it.fail = true; return; }
+  const n = p.items.length, pg = it.pages[it.pageIx];
+  box.innerHTML = `
+    ${n > 1 ? `<div class="pos-files">${p.items.map((x, k) => `<button type="button" class="${k===ix?'on':''}" onclick="tampilPosisi(${k})">${x.pos?ic('checkc'):ic('file')}${esc(x.f.name)}</button>`).join('')}</div>` : ''}
+    <div class="pos-bar">
+      <span class="small"><b>${esc(it.f.name)}</b> · ${esc(SIGN_TYPES[it.type].label)}</span><span style="flex:1"></span>
+      ${it.pages.length > 1 ? `<button type="button" class="btn btn-sm btn-ghost" ${it.pageIx?'':'disabled'} onclick="gantiHalPos(-1)" aria-label="Halaman sebelumnya">‹</button><span class="small">Halaman ${it.pageIx+1} / ${it.pages.length}</span><button type="button" class="btn btn-sm btn-ghost" ${it.pageIx<it.pages.length-1?'':'disabled'} onclick="gantiHalPos(1)" aria-label="Halaman berikutnya">›</button>` : ''}
+    </div>
+    <div class="pos-stage" id="posStage" style="aspect-ratio:${pg.w} / ${pg.h}">
+      ${it.img ? `<img src="${it.img}" alt="" class="pos-page">` : `<canvas id="posCv" class="pos-page"></canvas>`}
+      ${it.noPrev ? `<div class="pos-nop">Pratinjau isi PDF tidak tersedia (${esc(it.noPrev)}). Kotak tetap menunjukkan letak pada halaman.</div>` : ''}
+      <div class="pos-box" id="posBox" tabindex="0" role="slider" aria-label="Posisi tanda tangan. Gunakan tombol panah untuk menggeser."><img src="${it.stamp}" alt="Pratinjau tanda tangan" draggable="false"><span class="pos-h" id="posH" aria-hidden="true"></span></div>
+    </div>
+    <div class="pos-ctl">
+      <button type="button" class="btn btn-sm btn-ghost" onclick="posAuto()">${ic('sliders')}Posisi otomatis</button>
+      ${[['kiri','Kiri bawah'],['tengah','Tengah bawah'],['kanan','Kanan bawah']].map(([k,l]) => `<button type="button" class="btn btn-sm btn-ghost" onclick="posPreset('${k}')">${l}</button>`).join('')}
+      <label class="small pos-sz">Ukuran <input type="range" id="posSz" min="40" max="220" value="100" oninput="posUkuran(this.value)" aria-label="Ukuran tanda tangan"><span id="posSzV">100%</span></label>
+    </div>
+    <div class="hint">Kode verifikasi asli (bukan XXXX) dibuat saat ditandatangani. Setelah disetujui, berkas langsung ditandatangani${p.f.kirim ? ', dikirim ke email pemohon, dan tampil di dashboard pemohon' : ''}.</div>`;
+  if (it.pdf) { try { const page = await it.pdf.getPage(it.pageIx + 1), cv = document.getElementById('posCv'), stg = document.getElementById('posStage'), vp0 = page.getViewport({scale:1}), sc = Math.min(2.2, (stg.clientWidth * (window.devicePixelRatio||1)) / vp0.width), vp = page.getViewport({scale:sc});
+      cv.width = vp.width; cv.height = vp.height; await page.render({canvasContext: cv.getContext('2d'), viewport: vp}).promise; it.canvas = cv; } catch(e){} }
+  else if (!it.img) { const cv = document.getElementById('posCv'); if (cv) { cv.width = pg.w; cv.height = pg.h; const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, pg.w, pg.h); } }
+  if (!it.pos || it.pos.page !== it.pageIx) { it.pos = await posisiOtomatis(it); it.auto = {...it.pos}; }
+  pasangGeser(it); gambarKotak(it);
+}
+function gambarKotak(it){
+  const b = document.getElementById('posBox'), pg = it.pages[it.pageIx]; if (!b) return;
+  const hFrac = it.pos.w * pg.w * it.ratio / pg.h;
+  Object.assign(b.style, {left: it.pos.x * 100 + '%', top: it.pos.y * 100 + '%', width: it.pos.w * 100 + '%', height: hFrac * 100 + '%'});
+  const auto = it.auto ? it.auto.w : lebarAuto(it.type, pg.w), v = Math.round(it.pos.w / auto * 100), r = document.getElementById('posSz');
+  if (r && document.activeElement !== r) r.value = v; const t = document.getElementById('posSzV'); if (t) t.textContent = v + '%';
+}
+const posBatas = it => { const pg = it.pages[it.pageIx], h = it.pos.w * pg.w * it.ratio / pg.h; it.pos.w = Math.min(Math.max(it.pos.w, .04), .95); it.pos.x = Math.min(Math.max(it.pos.x, 0), 1 - it.pos.w); it.pos.y = Math.min(Math.max(it.pos.y, 0), Math.max(0, 1 - h)); };
+function pasangGeser(it){
+  const stg = document.getElementById('posStage'), b = document.getElementById('posBox'), h = document.getElementById('posH'); if (!stg || !b) return;
+  let drag = null;
+  const mulai = (e, mode) => { e.preventDefault(); e.stopPropagation(); const r = stg.getBoundingClientRect(); drag = {mode, r, sx: e.clientX, sy: e.clientY, p: {...it.pos}}; b.setPointerCapture && b.setPointerCapture(e.pointerId); b.classList.add('drag'); };
+  b.onpointerdown = e => mulai(e, e.target === h ? 'size' : 'move');
+  b.onpointermove = e => { if (!drag) return; const dx = (e.clientX - drag.sx) / drag.r.width, dy = (e.clientY - drag.sy) / drag.r.height;
+    if (drag.mode === 'move') { it.pos.x = drag.p.x + dx; it.pos.y = drag.p.y + dy; } else { it.pos.w = drag.p.w + dx; }
+    posBatas(it); gambarKotak(it); };
+  b.onpointerup = b.onpointercancel = () => { drag = null; b.classList.remove('drag'); };
+  b.onkeydown = e => { const k = {ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1]}[e.key]; if (!k) return; e.preventDefault(); const st1 = e.shiftKey ? .02 : .005; it.pos.x += k[0] * st1; it.pos.y += k[1] * st1; posBatas(it); gambarKotak(it); };
+}
+const posItem = () => st.posisi && st.posisi.items[st.posisi.cur];
+async function posAuto(){ const it = posItem(); if (!it) return; it.pos = await posisiOtomatis(it); it.auto = {...it.pos}; gambarKotak(it); }
+function posPreset(k){ const it = posItem(); if (!it) return; const pg = it.pages[it.pageIx], h = it.pos.w * pg.w * it.ratio / pg.h, foot = 30 / pg.h;
+  it.pos.x = k === 'kiri' ? .07 : k === 'tengah' ? (1 - it.pos.w) / 2 : 1 - it.pos.w - .07; it.pos.y = 1 - h - foot - .03; posBatas(it); gambarKotak(it); }
+function posUkuran(v){ const it = posItem(); if (!it) return; const auto = it.auto ? it.auto.w : lebarAuto(it.type, it.pages[it.pageIx].w); const cx = it.pos.x + it.pos.w / 2; it.pos.w = auto * v / 100; it.pos.x = cx - it.pos.w / 2; posBatas(it); gambarKotak(it); }
+async function gantiHalPos(d){ const it = posItem(); if (!it) return; it.pageIx = Math.min(Math.max(it.pageIx + d, 0), it.pages.length - 1); await tampilPosisi(st.posisi.cur); }
+async function setujuiPosisi(){
+  const p = st.posisi; if (!p) return;
+  const belum = p.items.findIndex(x => !x.pos && !x.fail);
+  if (belum >= 0) { toast(`Periksa posisi pada berkas "${p.items[belum].f.name}" terlebih dahulu.`, 'warn'); await tampilPosisi(belum); return; }
+  p.c.posMap = {}; p.items.forEach(x => { if (x.pos) p.c.posMap[x.key] = {...x.pos}; });
+  const btn = document.getElementById('bPosOk'); if (btn) btn.id = 'bTte';   // tombol yang dipakai indikator proses
+  await jalankanTte(p.c, p.f);
+}
 /* Setelah TTE: buat berkas bertanda tangan untuk setiap lampiran, simpan ke arsip */
-async function prosesBerkasTtd(d, s){
+async function prosesBerkasTtd(d, s, posMap){
   const hasil = [];
   for (const f of (d.files || [])) {
     if (!f.id && !(f.url && String(f.url).startsWith('data:'))) continue;
     const nama = String(f.name || 'berkas'), dasar = nama.replace(/\.[^.]+$/, '');
     const isPdf = /\.pdf$/i.test(nama) || f.mime === 'application/pdf', isImg = /\.(jpe?g|png)$/i.test(nama) || /^image\/(jpeg|png)$/.test(f.mime || '');
     if (!isPdf && !isImg) continue;
-    const b = await Api.ambilBerkas(f);
-    if (isPdf) hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.pdf`, 'application/pdf', 'data:application/pdf;base64,' + await bubuhkanPdf(b.b64, s)));
-    else { const mime = /png/i.test(b.mime) ? 'image/png' : 'image/jpeg'; hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.${mime === 'image/png' ? 'png' : 'jpg'}`, mime, await bubuhkanGambar(`data:${b.mime};base64,${b.b64}`, mime, s))); }
+    const b = await Api.ambilBerkas(f), pos = posMap ? posMap[posKey(d, f)] : null;
+    if (isPdf) hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.pdf`, 'application/pdf', 'data:application/pdf;base64,' + await bubuhkanPdf(b.b64, s, pos)));
+    else { const mime = /png/i.test(b.mime) ? 'image/png' : 'image/jpeg'; hasil.push(await Api.simpanArsip(`${dasar} - ditandatangani.${mime === 'image/png' ? 'png' : 'jpg'}`, mime, await bubuhkanGambar(`data:${b.mime};base64,${b.b64}`, mime, s, pos))); }
   }
   if (!hasil.length) hasil.push(await Api.lembarPdf(s));        /* tanpa PDF/gambar → lembar pengesahan */
   d.signedFiles = hasil; d.signedFilesAt = nowISO();
@@ -3451,7 +3599,7 @@ function viewVerify(){
 async function afterSigned(d, sig, opt={}){
   const r = d.requestId ? S().requests.find(x=>x.id===d.requestId) : null;
   if (sig && opt.proses !== false){
-    try { await prosesBerkasTtd(d, sig); } catch(e){ toast('Tanda tangan tersimpan, tetapi berkas bertanda tangan gagal dibuat: ' + errMsg(e), 'warn'); }
+    try { await prosesBerkasTtd(d, sig, opt.posMap); } catch(e){ toast('Tanda tangan tersimpan, tetapi berkas bertanda tangan gagal dibuat: ' + errMsg(e), 'warn'); }
     if (r && opt.kirim !== false && (d.signedFiles||[]).length){
       try { await Api.kirimBerkasTtd(d.id); toast(`Berkas bertanda tangan dikirim ke ${r.applicant.email}.`); render(); return; }
       catch(e){ toast('Berkas bertanda tangan tersimpan di arsip, tetapi gagal dikirim: ' + errMsg(e), 'warn'); }
