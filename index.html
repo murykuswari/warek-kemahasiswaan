@@ -584,10 +584,13 @@ const ASTAT = {terjadwal:{label:'Terjadwal', tone:'blue'}, selesai:{label:'Seles
 const DSTAT = {menunggu:{label:'Menunggu TTD', tone:'amber'}, ditandatangani:{label:'Sudah Ditandatangani', tone:'green'}, dikembalikan:{label:'Dikembalikan', tone:'red'}, diambil:{label:'Sudah Diambil', tone:'gray'}};
 const PUBLIC_LABELS = ['Mengajar','Rapat Pimpinan','Meeting Biro','Rapat Koordinasi','Tugas Luar Kampus','Dinas Luar Kota','Menerima Tamu','Kegiatan Kemahasiswaan','Bimbingan Mahasiswa','Ujian / Sidang','Acara Seremonial','Tidak di Kantor'];
 /* Jenis tanda tangan per berkas */
-const SIGN_TYPES = {qr:{label:'Barcode / QR TTE', desc:'Kode QR berlogo Esa Unggul + kode verifikasi'}, ttd:{label:'Tanda tangan saja', desc:'Spesimen tanda tangan Wakil Rektor'}, ttdcap:{label:'Tanda tangan + cap', desc:'Spesimen tanda tangan dengan cap/stempel'}, paraf:{label:'Paraf saja', desc:'Spesimen paraf Wakil Rektor'}};
+// Empat jenis: Paraf, Tanda tangan, Cap, Barcode. (ttdcap = jenis lama, hanya untuk berkas yang sudah ada.)
+const SIGN_TYPES = {paraf:{label:'Paraf', desc:'Gambar paraf saja'}, ttd:{label:'Tanda tangan', desc:'Gambar tanda tangan saja'}, cap:{label:'Cap', desc:'Gambar cap/stempel saja'}, qr:{label:'Barcode', desc:'Kode QR berlogo Esa Unggul + kode verifikasi'}, ttdcap:{label:'Tanda tangan + cap', desc:'Jenis lama', lama:true}};
+const SIGN_PILIH = () => Object.entries(SIGN_TYPES).filter(([k,t]) => !t.lama);
+const spesSrc = t => { const sp = spesimen(); return t === 'paraf' ? sp.paraf : t === 'cap' ? sp.cap : sp.ttd; };
 const signTypeOf = x => SIGN_TYPES[x && x.signType] ? x.signType : 'qr';
 const spesimen = () => (DB.data && DB.data.spesimen) || {};
-const perluSpesimen = t => t === 'ttd' ? ['ttd'] : t === 'ttdcap' ? ['ttd','cap'] : t === 'paraf' ? ['paraf'] : [];
+const perluSpesimen = t => t === 'ttd' ? ['ttd'] : t === 'cap' ? ['cap'] : t === 'ttdcap' ? ['ttd','cap'] : t === 'paraf' ? ['paraf'] : [];
 const SPES_LABEL = {ttd:'Tanda tangan', cap:'Cap / stempel', paraf:'Paraf'};
 const DOC_TYPES = ['Surat Keputusan (SK)','Sertifikat / Piagam','Proposal Kegiatan','Surat Rekomendasi','Surat Undangan / Balasan','Laporan Kegiatan','Berita Acara','MoU / PKS','Lainnya'];
 
@@ -1526,7 +1529,7 @@ async function signRequest(id){
   if (!docs.length){
     const files = signFilesOf(r).length ? signFilesOf(r) : r.attachments;
     if (!files.length) { toast('Pengajuan ini tidak memiliki berkas lampiran untuk dibubuhi.', 'warn'); return; }
-    const type = SIGN_TYPES[r.signType] && r.signType !== 'qr' ? r.signType : 'ttd';
+    const type = SIGN_TYPES[r.signType] ? r.signType : 'ttd';
     for (const fl of files){
       const d = {id:uid('doc'), title:fl.name.replace(/\.[^.]+$/,'').replace(/_/g,' '), type:'Proposal Kegiatan', from:`${r.applicant.name} (${r.applicant.unit})`, requestId:r.id, applicantUserId:r.userId, deadline: iso(addDays(parseD(todayS()),3)), priority:'normal', status:'menunggu', note:'Dari pengajuan '+r.code, files:[fl], signType:type, createdAt:nowISO()};
       await Api.save('documents', d); docs.push(d);
@@ -2833,7 +2836,7 @@ VIEWS.requests = () => {
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Kode</th><th>Pemohon</th><th>Keperluan</th><th>Waktu diminta</th><th>Diajukan</th><th>Status</th></tr></thead><tbody>
   ${list.map(r => `<tr class="${reqIsNew(r)?'tr-new':''} ${isSignReq(r)?'tr-sign':''}" onclick="reqDetail('${r.id}')"><td style="white-space:nowrap">${reqIsNew(r)?'<span class="new-dot" title="Baru"></span>':''}<span class="b">${esc(r.code)}</span></td>
     <td><div class="row">${avatar(r.applicant.name,'sm',fotoUser(r.userId))}<div><div class="t1">${esc(r.applicant.name)}</div><div class="t2">${esc(ROLES[r.applicant.role].label)} · ${esc(r.applicant.unit)}</div></div></div></td>
-    <td><div class="t1">${esc(r.title)}</div><div style="margin-top:3px">${catChip(r.category)} ${isSignReq(r)?`<span class="badge tone-amber">${ic('pen')}${SIGN_TYPES[r.signType]&&r.signType!=='qr'?SIGN_TYPES[r.signType].label:'Tanda tangan'}</span> `:''}${r.attachments.length?`<span class="xs muted">${ic('file')} ${r.attachments.length} berkas</span>`:''}</div></td>
+    <td><div class="t1">${esc(r.title)}</div><div style="margin-top:3px">${catChip(r.category)} ${isSignReq(r)?`<span class="badge tone-amber">${ic('pen')}${SIGN_TYPES[r.signType]?SIGN_TYPES[r.signType].label:'Tanda tangan'}</span> `:''}${r.attachments.length?`<span class="xs muted">${ic('file')} ${r.attachments.length} berkas</span>`:''}</div></td>
     <td><div class="small">${reqWhen(r)}</div>${r.slotId?'<div class="t2">Slot tersedia</div>':r.date?'<div class="t2">Usulan pemohon</div>':''}</td>
     <td class="small muted">${fmtDT(r.createdAt)}</td><td>${badge(r.status, RSTAT)}</td></tr>`).join('')}</tbody></table>`
     : emptyBox('inbox','Tidak ada pengajuan', cur[0]==='aktif' ? 'Semua pengajuan sudah ditindaklanjuti.' : 'Belum ada pengajuan pada kategori ini.')}</div></div>`;
@@ -2848,7 +2851,7 @@ function reqDetail(id){
   const t = REQ_TYPES.find(x=>x.id===r.category);
   modal({drawer:true, title:esc(r.title), sub:`${esc(r.code)} · diajukan ${fmtDT(r.createdAt)}`, body:`
     <div class="row wrap" style="margin-bottom:16px">${badge(r.status,RSTAT)}${catChip(r.category)}${r.needMeeting?'':'<span class="badge tone-gray">Tanpa pertemuan</span>'}</div>
-    ${sign ? `<div class="sign-banner">${ic('pen')}<div><b>Permohonan tanda tangan</b> — ${signFilesOf(r).length||r.attachments.length} berkas terlampir${SIGN_TYPES[r.signType]&&r.signType!=='qr'?` · diminta: <b>${SIGN_TYPES[r.signType].label}</b>`:''}. ${canAct||pendDocs.length ? (canTte() ? 'Tekan <b>Bubuhkan Tanda Tangan</b>: berkas lampiran langsung terpilih, lalu pilih jenis (tanda tangan / tanda tangan + cap / paraf).' : 'Pembubuhan oleh admin sedang dinonaktifkan WR — teruskan ke Wakil Rektor.') : ''}</div></div>` : ''}
+    ${sign ? `<div class="sign-banner">${ic('pen')}<div><b>Permohonan tanda tangan</b> — ${signFilesOf(r).length||r.attachments.length} berkas terlampir${SIGN_TYPES[r.signType]?` · diminta: <b>${SIGN_TYPES[r.signType].label}</b>`:''}. ${canAct||pendDocs.length ? (canTte() ? 'Tekan <b>Bubuhkan Tanda Tangan</b>: berkas lampiran langsung terpilih, lalu pilih jenis (tanda tangan / tanda tangan + cap / paraf).' : 'Pembubuhan oleh admin sedang dinonaktifkan WR — teruskan ke Wakil Rektor.') : ''}</div></div>` : ''}
     ${conf.length?`<div class="alert warn">${ic('alert')}<div><b>Bentrok dengan agenda:</b> ${conf.map(a=>esc(a.title)+' ('+a.start+'–'+a.end+')').join('; ')}. Sesuaikan waktu saat menyetujui.</div></div>`:''}
     ${r.adminNote && ['revisi','ditolak'].includes(r.status) ? `<div class="notebox" style="margin-bottom:16px"><b>Catatan:</b> ${esc(r.adminNote)}</div>`:''}
     <div class="sec"><h4>Biodata pemohon</h4><div class="row" style="margin-bottom:12px">${avatar(r.applicant.name,'lg',fotoUser(r.userId))}<div><div class="b">${esc(r.applicant.name)}</div><div class="small muted">${esc(r.applicant.jabatan||'')}</div></div><span class="right">${roleBadge(r.applicant.role)}</span></div>
@@ -3058,7 +3061,7 @@ function docForm(id){
   modal({title: id?'Ubah Berkas':'Tambah Berkas untuk Ditandatangani', body:`<form id="fDoc" onsubmit="event.preventDefault()">
     <div class="field"><label>Judul berkas <span class="req">*</span></label><input class="input" name="title" value="${esc(d.title)}"></div>
     <div class="f2"><div class="field"><label>Jenis</label><select class="input" name="type">${DOC_TYPES.map(t=>`<option ${d.type===t?'selected':''}>${t}</option>`).join('')}</select></div><div class="field"><label>Asal berkas <span class="req">*</span></label><input class="input" name="from" value="${esc(d.from)}" placeholder="Unit / organisasi pengirim"></div></div>
-    <div class="field"><label>Jenis tanda tangan <span class="req">*</span></label><select class="input" name="signType">${Object.entries(SIGN_TYPES).map(([k,t])=>`<option value="${k}" ${signTypeOf(d)===k?'selected':''}>${t.label} — ${t.desc}</option>`).join('')}</select></div>
+    <div class="field"><label>Jenis tanda tangan <span class="req">*</span></label><select class="input" name="signType">${SIGN_PILIH().map(([k,t])=>`<option value="${k}" ${signTypeOf(d)===k?'selected':''}>${t.label} — ${t.desc}</option>`).join('')}</select></div>
     <div class="f2"><div class="field"><label>Tenggat</label><input class="input" type="date" name="deadline" value="${d.deadline||''}"></div><div class="field"><label>Prioritas</label><select class="input" name="priority"><option value="normal">Normal</option><option value="tinggi" ${d.priority==='tinggi'?'selected':''}>Tinggi</option></select></div></div>
     <div class="field"><label>Catatan</label><textarea class="input" name="note" style="min-height:60px">${esc(d.note)}</textarea></div>
     <div class="field"><span class="lbl">Lampiran</span><div class="dz" onclick="addTmpFiles('docFiles')">${ic('upload')}<div class="small">Klik untuk mengunggah berkas (PDF, DOCX, gambar) — boleh banyak sekaligus</div></div><div id="docFiles">${tmpFilesHtml('docFiles')}</div></div>
@@ -3138,8 +3141,9 @@ function qrSvg(text, px=132){
 function sigType(s){ if (SIGN_TYPES[s.signType]) return s.signType; const d = S().documents.find(x => x.id === s.docId); return signTypeOf(d); }
 function sigVisual(s, opt={}){
   const t = sigType(s), sp = spesimen();
-  const img = t === 'paraf' ? sp.paraf : sp.ttd;
-  const gbr = img ? `<div class="img">${t==='ttdcap' && sp.cap ? `<img class="cap" src="${sp.cap}" alt="Cap">` : ''}<img class="ttd" src="${img}" alt="${t==='paraf'?'Paraf':'Tanda tangan'}"></div>` : `<div class="kosong">Spesimen ${t==='paraf'?'paraf':'tanda tangan'} belum diunggah</div>`;
+  const img = t === 'ttdcap' ? sp.ttd : spesSrc(t);
+  const gbr = img ? `<div class="img">${t==='ttdcap' && sp.cap ? `<img class="cap" src="${sp.cap}" alt="Cap">` : ''}<img class="ttd" src="${img}" alt="${SIGN_TYPES[t].label}"></div>` : `<div class="kosong">Spesimen ${SIGN_TYPES[t].label.toLowerCase()} belum diunggah</div>`;
+  if (t !== 'ttdcap') return `<div class="sig-v ${t==='paraf'?'paraf':''} ${s.status==='dicabut'?'revoked':''}"><div class="k">${SIGN_TYPES[t].label}</div>${gbr}<div class="cd">${esc(s.code)}</div>${s.status==='dicabut'?'<div class="kosong">DICABUT</div>':''}</div>`;
   if (t === 'paraf') return `<div class="sig-v paraf ${s.status==='dicabut'?'revoked':''}"><div class="k">Paraf</div>${gbr}<div class="cd">${esc(s.code)}</div>${s.status==='dicabut'?'<div class="kosong">DICABUT</div>':''}</div>`;
   return `<div class="sig-v ${s.status==='dicabut'?'revoked':''}">${opt.noHead?'':`<div class="k">${esc(s.signerTitle)}</div>`}${gbr}<div class="nm">${esc(s.signerName)}</div>
     <div class="k">${fmtDT(s.signedAt)} WIB${s.actorRole==='admin'?` · dibubuhkan oleh ${esc(s.actorName)}`:''}</div><div class="cd">${esc(s.code)}</div>${s.status==='dicabut'?'<div class="kosong">DICABUT</div>':''}</div>`;
@@ -3174,7 +3178,7 @@ function tteForm(ids, opt={}){
     ${one ? `<dl class="dl" style="margin-bottom:14px"><dt>Berkas</dt><dd>${esc(d.title)}</dd><dt>Jenis</dt><dd>${esc(d.type)}</dd><dt>Asal</dt><dd>${esc(d.from)}</dd><dt>Lampiran</dt><dd>${(d.files||[]).length ? (d.files||[]).map(f=>esc(f.name)).join(', ') : '<span class="muted">Tanpa lampiran digital</span>'}</dd></dl>`
       : `<div class="files" style="margin:0 0 14px">${docs.map(x=>`<div class="file">${ic('file')}<span class="nm">${esc(x.title)}</span><span class="xs muted">${(x.files||[]).length} lampiran</span></div>`).join('')}</div>`}
     <form id="fTte" onsubmit="event.preventDefault();doTte()">
-      <div class="field"><label>Jenis tanda tangan Wakil Rektor</label><select class="input" name="signType">${one ? '' : '<option value="">Sesuai pengaturan tiap berkas</option>'}${Object.entries(SIGN_TYPES).map(([k,t])=>`<option value="${k}" ${one && signTypeOf(d)===k?'selected':''}>${t.label}</option>`).join('')}</select><span class="hint">Tanda tangan dibubuhkan langsung pada berkas PDF/gambar (halaman terakhir, kanan bawah) dan disimpan di <b>Arsip Berkas TTD</b>.</span></div>
+      <div class="field"><label>Jenis tanda tangan Wakil Rektor</label><select class="input" name="signType">${one ? '' : '<option value="">Sesuai pengaturan tiap berkas</option>'}${SIGN_PILIH().map(([k,t])=>`<option value="${k}" ${one && signTypeOf(d)===k?'selected':''}>${t.label}</option>`).join('')}</select><span class="hint">Tanda tangan dibubuhkan langsung pada berkas PDF/gambar (halaman terakhir, kanan bawah) dan disimpan di <b>Arsip Berkas TTD</b>.</span></div>
       ${docs.some(x => x.requestId) ? `<label class="check" style="margin-bottom:10px"><input type="checkbox" name="kirim" checked>Kirim berkas bertanda tangan ke email pemohon & tampilkan di dashboard pemohon</label>` : ''}
       <div class="field"><label>${one ? 'Nomor surat / dokumen' : 'Nomor surat / sertifikat (awalan)'}</label><input class="input" name="docNo" maxlength="80" value="${esc(one ? d.docNo||'' : '')}" placeholder="${one ? 'mis. 045/WR3/UEU/XII/2026' : 'mis. 101/SERT/WR3/XII/2026 → otomatis -001, -002, …'}"><span class="hint">Opsional, tampil di halaman verifikasi.${one?'':' Untuk beberapa berkas, nomor urut ditambahkan otomatis.'}</span></div>
       <div class="field"><label>Kata sandi akun Anda <span class="req">*</span></label><input class="input" name="pass" type="password" autocomplete="current-password"><span class="hint">Konfirmasi bahwa Anda sendiri yang ${isAdmin()?'membubuhkan tanda tangan atas mandat Wakil Rektor':'menandatangani'}.</span></div>
@@ -3258,7 +3262,7 @@ function sheetHtml(s, qrImg){
     <div class="foot">${qrImg?'':ic('shield')}<div>Dokumen ini ditandatangani secara elektronik dan sah sebagai pengganti tanda tangan basah. Keabsahan dapat diperiksa ${sigType(s)==='qr' ? 'dengan memindai kode QR di atas, atau' : 'dengan'} membuka menu <b>Cek Keabsahan TTE</b> pada Sistem Agenda Wakil Rektor dan memasukkan kode <b>${esc(s.code)}</b>.${s.status==='dicabut'?' <b style="color:#C93B3B">STATUS: DICABUT.</b>':''}</div></div></div>`;
 }
 function sheetSig(s){
-  const t = sigType(s), sp = spesimen(), img = t === 'paraf' ? sp.paraf : sp.ttd;
+  const t = sigType(s), sp = spesimen(), img = t === 'ttdcap' ? sp.ttd : spesSrc(t);
   if (!img) return '<div style="height:70px;color:#C93B3B;font-size:11px">(spesimen belum diunggah)</div>';
   return `<div style="position:relative;height:${t==='paraf'?60:90}px;margin:6px 0 4px">${t==='ttdcap' && sp.cap ? `<img src="${sp.cap}" style="position:absolute;left:-16px;top:-10px;height:110px;opacity:.88" alt="Cap">` : ''}<img src="${img}" style="position:relative;max-height:${t==='paraf'?56:86}px;max-width:240px" alt="Tanda tangan"></div>`;
 }
@@ -3313,9 +3317,20 @@ const b64Bytes = b64 => { const s = atob(b64), a = new Uint8Array(s.length); for
 const bytesB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768)); return btoa(s); };
 const muatGambar = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Gambar gagal dimuat.')); i.src = src; });
 /* Cap tanda tangan (PNG transparan) sesuai jenis: QR / tanda tangan / + cap / paraf */
+// Potong tepi transparan agar ukuran & posisi cap tepat
+async function pangkasPng(src){
+  const im = await muatGambar(src), c = document.createElement('canvas'); c.width = im.width; c.height = im.height; const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data; let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  if (x1 < 0) return src; const m = 4; x0 = Math.max(0, x0 - m); y0 = Math.max(0, y0 - m); x1 = Math.min(c.width - 1, x1 + m); y1 = Math.min(c.height - 1, y1 + m);
+  const o = document.createElement('canvas'); o.width = x1 - x0 + 1; o.height = y1 - y0 + 1; o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height); return o.toDataURL('image/png');
+}
 async function capTtdPng(s){
   const t = sigType(s);
   if (t === 'qr') return ttePngDataUrl(s);
+  // Paraf / Tanda tangan / Cap: hanya gambarnya — tanpa jabatan, nama, atau kode
+  if (t !== 'ttdcap') { const src = spesSrc(t); if (!src) throw new Error(`Spesimen ${SIGN_TYPES[t].label.toLowerCase()} belum diunggah.`); return pangkasPng(src); }
+  if (t === 'ttdcap') return pangkasPng(await sigPngDataUrl(s));
   const sigImg = await muatGambar(await sigPngDataUrl(s));
   if (t === 'paraf') return sigImg.src;
   const W = Math.max(sigImg.width, 900), H = sigImg.height + 230, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
@@ -3338,11 +3353,12 @@ async function bubuhkanPdf(b64, s, pos){
     const pg = pages[pos.page], z = pg.getSize(), lb = pos.w * z.width, tg = lb * capImg.height / capImg.width;
     pg.drawImage(capImg, {x: pos.x * z.width, y: z.height - pos.y * z.height - tg, width: lb, height: tg});
   } else {
-    const lebar = Math.min(sigType(s) === 'paraf' ? 90 : 210, width * 0.38), tinggi = lebar * capImg.height / capImg.width;
+    const lebar = lebarAuto(sigType(s), width) * width, tinggi = lebar * capImg.height / capImg.width;
     last.drawImage(capImg, {x: width - lebar - 42, y: 40, width: lebar, height: tinggi});
   }
   const teks = footerTtd(s).replace(/[^\x20-\x7E]/g, ' ');
-  pages.forEach(pg => { const w = pg.getSize().width; let size = 6.5; while (font.widthOfTextAtSize(teks, size) > w - 40 && size > 4) size -= .25;
+  pdf.setSubject('TTE ' + s.code); pdf.setKeywords([s.code]);   // kode verifikasi disimpan di metadata
+  if (sigType(s) === 'qr') pages.forEach(pg => { const w = pg.getSize().width; let size = 6.5; while (font.widthOfTextAtSize(teks, size) > w - 40 && size > 4) size -= .25;
     pg.drawText(teks, {x: 20, y: 12, size, font, color: L.rgb(0.39, 0.45, 0.55)}); });
   return bytesB64(await pdf.save());
 }
@@ -3350,10 +3366,10 @@ async function bubuhkanGambar(dataUrl, mime, s, pos){
   const img = await muatGambar(dataUrl), cap = await muatGambar(await capTtdPng(s));
   const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d');
   g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0);
-  const lebar = Math.min(c.width * (sigType(s) === 'paraf' ? .14 : .34), cap.width), tinggi = lebar * cap.height / cap.width, pad = c.width * .04;
+  const lebar = Math.min(c.width * lebarAuto(sigType(s), 595), cap.width), tinggi = lebar * cap.height / cap.width, pad = c.width * .04;
   if (pos) { const lb = pos.w * c.width; g.drawImage(cap, pos.x * c.width, pos.y * c.height, lb, lb * cap.height / cap.width); }
   else g.drawImage(cap, c.width - lebar - pad, c.height - tinggi - pad * 1.2, lebar, tinggi);
-  const fs = Math.max(10, Math.round(c.width / 110)); g.font = fs + 'px Arial'; g.fillStyle = '#64748B'; g.fillText(footerTtd(s), pad * .5, c.height - fs * .6, c.width - pad);
+  if (sigType(s) === 'qr') { const fs = Math.max(10, Math.round(c.width / 110)); g.font = fs + 'px Arial'; g.fillStyle = '#64748B'; g.fillText(footerTtd(s), pad * .5, c.height - fs * .6, c.width - pad); }
   return c.toDataURL(mime === 'image/png' ? 'image/png' : 'image/jpeg', .92);
 }
 
@@ -3456,7 +3472,7 @@ function posFiles(ids, typeOverride){
 }
 const sigContoh = type => { const w = warekUser(); return {signType:type, code:'UEU-TTE-XXXX-XXXX', signerName:warekSignName(), signerTitle:w.jabatan || 'Wakil Rektor Bidang Kemahasiswaan', actorName:me().name, actorRole:me().role, signedAt:nowISO(), status:'valid'}; };
 // Lebar bawaan (proporsional terhadap lebar halaman, dalam poin PDF ~ A4 595pt)
-const lebarAuto = (type, W) => Math.min(type === 'paraf' ? 90 : type === 'qr' ? 190 : 210, W * (type === 'paraf' ? .16 : .38)) / W;
+const lebarAuto = (type, W) => Math.min({paraf:60, cap:105, ttd:150, qr:190}[type] || 200, W * ({paraf:.12, cap:.2}[type] || .32)) / W;
 const KATA_KUNCI = /(hormat\s+(kami|saya)|salam|mengetahui|menyetujui|disetujui|disahkan|mengesahkan|wakil\s+rektor|a\.?\s?n\.?\s+rektor)/i;
 async function posisiOtomatis(it){
   const pg = it.pages[it.pageIx], W = pg.w, H = pg.h, w = lebarAuto(it.type, W), h = w * W * it.ratio / H, foot = 26 / H;
@@ -3466,7 +3482,7 @@ async function posisiOtomatis(it){
   if (it.pdf) try {
     const page = await it.pdf.getPage(it.pageIx + 1), vp = page.getViewport({scale:1}), tc = await page.getTextContent();
     const hit = tc.items.filter(t => t.str && KATA_KUNCI.test(t.str) && !/(kepada|yth|perihal|hal\s*:|tembusan)/i.test(t.str)).map(t => { const [x, y] = vp.convertToViewportPoint(t.transform[4], t.transform[5]); return {x: x / vp.width, y: y / vp.height}; }).filter(t => t.y > .12);
-    if (hit.length) { const a = hit.sort((p, q) => q.y - p.y)[0]; return pas(a.x, a.y + 6 / H); }
+    if (hit.length) { const a = hit.sort((p, q) => q.y - p.y)[0]; return pas(a.x, a.y + 12 / H); }
   } catch(e){}
   // 2) cari ruang kosong di bawah isi terakhir pada hasil render
   if (it.canvas) try {
@@ -3615,7 +3631,8 @@ async function kirimUlangBerkas(btn, id){ await busy(btn, async () => { const d 
 /* PNG spesimen (transparan) untuk ditempel di Word/PDF */
 async function sigPngDataUrl(s){
   const t = sigType(s), sp = spesimen(), load = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
-  const ttd = await load(t === 'paraf' ? sp.paraf : sp.ttd), cap = t === 'ttdcap' && sp.cap ? await load(sp.cap) : null;
+  if (t !== 'ttdcap') return pangkasPng(spesSrc(t));
+  const ttd = await load(sp.ttd), cap = sp.cap ? await load(sp.cap) : null;
   const H = t === 'paraf' ? 200 : 300, w = Math.round(ttd.width * (H / ttd.height));
   const capH = Math.round(H * 1.25), capW = cap ? Math.round(cap.width * (capH / cap.height)) : 0;
   const W = Math.max(w + 140, capW + 40), c = document.createElement('canvas'); c.width = W; c.height = capH + 20; const g = c.getContext('2d');

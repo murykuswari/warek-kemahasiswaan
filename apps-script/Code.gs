@@ -754,7 +754,7 @@ function apiSignDoc(token, docId, passHash, docNo) {
       signedAt: now, files: files, status: 'valid', createdAt: now, updatedAt: now
     };
     sig.seal = tteSeal_(sig);
-    sig.signType = ['qr', 'ttd', 'ttdcap', 'paraf'].indexOf(d.signType) >= 0 ? d.signType : 'qr';   // jenis tanda tangan (di luar segel)
+    sig.signType = ['qr', 'ttd', 'cap', 'paraf', 'ttdcap'].indexOf(d.signType) >= 0 ? d.signType : 'qr';   // jenis tanda tangan (di luar segel)
     Object.assign(d, { status: 'ditandatangani', signedAt: now, signedBy: full.role === 'admin' ? full.name + ' (a.n. ' + sig.signerName + ')' : sig.signerName, tteId: sig.id, tteCode: sig.code, docNo: sig.docNo, updatedAt: now });
   } finally { lock.releaseLock(); }
   upsert_('signatures', sig);
