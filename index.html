@@ -501,6 +501,12 @@ textarea.input{min-height:90px;resize:vertical}
 .pos-sz{display:inline-flex;align-items:center;gap:8px;margin-left:6px}.pos-sz input{width:130px}
 
 .ulang-h{border:1px solid var(--line,#E6E9F0);border-radius:10px;padding:10px 12px;margin-bottom:8px;background:#FAFBFD}
+
+.jt-pilih{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.jt-pilih>*{min-width:0}
+.jt{display:flex;flex-direction:column;gap:2px;border:1.5px solid var(--line,#E6E9F0);border-radius:12px;padding:10px 12px;cursor:pointer;background:#fff}
+.jt input{position:absolute;opacity:0;pointer-events:none}.jt small{color:var(--muted,#64748B);font-size:11.5px;line-height:1.3}
+.jt.on{border-color:var(--navy,#16245C);background:#EEF2FB}.jt:focus-within{outline:2px solid #0876B9;outline-offset:2px}
+@media (max-width:640px){.jt-pilih{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
@@ -1422,7 +1428,7 @@ function homeStaff(){
     : `Ada <b>${pendingAdm.length} pengajuan baru</b> untuk diverifikasi, <b>${todays.length} agenda</b> hari ini, dan <b>${undoc.length} kegiatan</b> belum didokumentasikan.${inbNew.length ? ` <b>${inbNew.length} email masuk</b> (undangan/permintaan TTD) perlu ditindaklanjuti.` : ''}${tLine}`;
   return `
   <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(t)}</div><h2>${greet}, ${esc(nm)}</h2><div class="role-line">${esc(roleLine)}</div><p>${summary}</p></div>
-    <div class="acts">${isUtama()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
+    <div class="acts">${canTte()?`<button class="btn btn-ghost" onclick="ttdSendiri()">${ic('pen')}Tanda Tangani Berkas</button>`:''}${isUtama()?`<button class="btn btn-ghost" onclick="go('requests')">${ic('inbox')}Verifikasi Pengajuan</button>`:''}<button class="btn btn-ghost" onclick="go('calendar')">${ic('cal')}Buka Kalender</button></div></div>
   ${incomingCard()}
   <div class="grid g-4" style="margin-bottom:18px">
     ${kpi('cal','blue', todays.length, 'Agenda hari ini', todays.length ? `Berikutnya ${(todays.find(a=>toMin(a.end)>toMin(nowHM()))||todays[todays.length-1]).start} WIB` : 'Tidak ada agenda')}
@@ -3019,7 +3025,7 @@ VIEWS.documents = () => {
   const list = S().documents.filter(d => st.docTab==='semua' || d.status===st.docTab).sort((a,b)=>(a.deadline||'9').localeCompare(b.deadline||'9'));
   const t = todayS();
   return `<div class="tabs">${tabs.map(([k,l]) => `<button class="${st.docTab===k?'on':''}" onclick="st.docTab='${k}';render()">${l} <span class="n">${k==='semua'?S().documents.length:S().documents.filter(d=>d.status===k).length}</span></button>`).join('')}</div>
-  <div class="toolbar"><span class="small muted">Berkas yang memerlukan tanda tangan / pengesahan Wakil Rektor. Wakil Rektor dapat menandatangani secara elektronik (QR berlogo Esa Unggul).</span><div class="grow"></div><button class="btn btn-ghost" onclick="openVerify('')">${ic('shield')}Cek Keabsahan TTE</button>${canTte() && S().documents.filter(d=>d.status==='menunggu').length>1 ? `<button class="btn btn-ghost" onclick="bulkTte()">${ic('pen')}Tanda Tangani Massal</button>` : ''}${isAdmin()?`<button class="btn btn-primary" onclick="docForm()">${ic('plus')}Tambah Berkas</button>`:''}</div>
+  <div class="toolbar"><span class="small muted">Berkas yang memerlukan tanda tangan / pengesahan Wakil Rektor. Wakil Rektor dapat menandatangani secara elektronik (QR berlogo Esa Unggul).</span><div class="grow"></div><button class="btn btn-ghost" onclick="openVerify('')">${ic('shield')}Cek Keabsahan TTE</button>${canTte() && S().documents.filter(d=>d.status==='menunggu').length>1 ? `<button class="btn btn-ghost" onclick="bulkTte()">${ic('pen')}Tanda Tangani Massal</button>` : ''}${(canTte()?`<button class="btn btn-success" onclick="ttdSendiri()">${ic('upload')}Tanda Tangani Berkas Saya</button>`:'')+(isAdmin()?`<button class="btn btn-primary" onclick="docForm()">${ic('plus')}Tambah Berkas</button>`:'')}</div>
   <div class="card"><div class="tbl-wrap">${list.length ? `<table class="tbl"><thead><tr><th>Berkas</th><th>Jenis</th><th>Asal</th><th>Tenggat</th><th>Status</th><th></th></tr></thead><tbody>
   ${list.map(d => `<tr onclick="docDetail('${d.id}')"><td><div class="t1">${esc(d.title)}</div><div class="t2">${d.priority==='tinggi'?'<span class="badge tone-red">Prioritas</span> ':''}${(d.files||[]).length} lampiran</div></td><td class="small">${esc(d.type)}<div class="t2">${ic('pen')}${SIGN_TYPES[signTypeOf(d)].label}</div></td><td class="small">${esc(d.from)}</td>
     <td class="small">${d.deadline ? (d.status==='menunggu' && d.deadline < t ? `<b style="color:var(--red)">${fmtD(d.deadline,{short:true})}</b>` : d.status==='menunggu' && d.deadline===t ? `<b style="color:var(--orange)">Hari ini</b>` : fmtD(d.deadline,{short:true})) : '-'}</td>
@@ -3219,6 +3225,7 @@ function tteResult(sigIds, inboxId){
   st.tteDone = {sigIds:sigs.map(x=>x.id), inboxId:inboxId||''};
   modal({title: one ? 'Dokumen berhasil ditandatangani' : `${sigs.length} berkas berhasil ditandatangani`, sub: one ? `Kode verifikasi: ${esc(s.code)}` : 'Setiap berkas memiliki kode QR tersendiri.', size: one ? '' : 'lg', body:`
     <div class="alert ok">${ic('checkc')}<div>Tanda tangan elektronik telah dibubuhkan.${m ? ` Lanjutkan dengan <b>Balas & Kirim</b> untuk mengirim hasilnya kepada ${esc(m.fromName||m.from)} dengan bahasa formal.` : (sigType(s)==='qr' ? ' Tempelkan kode QR pada dokumen (pengganti tanda tangan basah) atau gunakan <b>Lembar Pengesahan</b>.' : ' Gunakan <b>Lembar Pengesahan</b>, atau unduh gambar ' + SIGN_TYPES[sigType(s)].label.toLowerCase() + ' (PNG transparan) untuk ditempel pada dokumen.')}</div></div>
+    ${(() => { const fl = sigs.map(x => S().documents.find(d => d.id === x.docId)).filter(d => d && (d.signedFiles||[]).length); return fl.length ? `<div class="sec" style="margin:4px 0 14px"><h4>Berkas bertanda tangan — siap diunduh</h4>${fl.map(d => `${fl.length > 1 ? `<div class="xs muted" style="margin:6px 0 3px">${esc(d.title)}</div>` : ''}${tombolBerkas(d.signedFiles)}`).join('')}</div>` : ''; })()}
     ${one ? `<div style="display:flex;justify-content:center;margin:8px 0 4px">${tteStamp(s, {px:150})}</div>`
       : `<div class="stack" style="gap:10px">${sigs.map(x=>`<div class="row wrap" style="gap:10px;align-items:center">${tteStamp(x,{px:96})}<div class="row wrap" style="gap:6px"><button class="btn btn-sm btn-ghost" onclick="tteSheet('${x.id}')">${ic('file')}Lembar</button>${WEB_DEMO?'':`<button class="btn btn-sm btn-ghost" onclick="downloadTtePng('${x.id}')">${ic('download')}PNG</button>`}</div></div>`).join('')}</div>`}`,
     foot: m ? `<button class="btn btn-ghost" onclick="closeModal()">Nanti saja</button>${one?`<button class="btn btn-ghost" onclick="tteSheet('${s.id}')">${ic('file')}Lembar Pengesahan</button>`:''}<span style="flex:1"></span><button class="btn btn-primary" onclick="replyAfterTte()">${ic('send')}Balas & Kirim</button>`
@@ -3391,6 +3398,48 @@ function revisiTtdReq(id){
   if (docs.length === 1) return resignForm(docs[0].id);
   modal({title:'Revisi Tanda Tangan', sub:'Pilih berkas yang akan direvisi', body:`<div class="stack" style="gap:8px">${docs.map(d => `<div class="li clickable" onclick="resignForm('${d.id}')">${ic('file')}<div class="grow"><div class="li-title">${esc(d.title)}</div><div class="meta"><span>${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span>${esc(d.tteCode)}</span>`:''}</div></div>${ic('right')}</div>`).join('')}</div>`,
     foot:`<button class="btn btn-ghost" onclick="reqDetail('${r.id}')">${ic('left')}Kembali</button>`});
+}
+
+/* ===== Tanda tangani berkas sendiri (WR/admin bermandat mengunggah lalu menandatangani) ===== */
+function ttdSendiri(){
+  if (!canTte()) { toast('Anda tidak berwenang membubuhkan tanda tangan.', 'warn'); return; }
+  st.tmpFiles = [];
+  modal({title:'Tanda Tangani Berkas Saya', sub:'Unggah berkas, pilih jenis tanda tangan, atur posisi, lalu tanda tangani.', body:`<form id="fSendiri" onsubmit="event.preventDefault()">
+    <div class="field"><span class="lbl">Berkas <span class="req">*</span></span><div class="dz" onclick="tambahBerkasSendiri()">${ic('upload')}<div class="small">Klik untuk memilih berkas <b>PDF, JPG, atau PNG</b> — boleh beberapa sekaligus (maks. 10 MB per berkas)</div></div><div id="sendiriFiles"></div></div>
+    <div class="field"><span class="lbl">Jenis tanda tangan</span><div class="jt-pilih">${SIGN_PILIH().map(([k,t], n) => `<label class="jt ${n===1?'on':''}"><input type="radio" name="signType" value="${k}" ${n===1?'checked':''} onchange="document.querySelectorAll('.jt').forEach(x=>x.classList.toggle('on', x.contains(this)))"><b>${t.label}</b><small>${t.desc}</small></label>`).join('')}</div></div>
+    <div class="f2"><div class="field"><label>Jenis dokumen</label><select class="input" name="type">${DOC_TYPES.map(t=>`<option>${t}</option>`).join('')}</select></div>
+      <div class="field"><label>Judul (opsional)</label><input class="input" name="title" placeholder="Otomatis dari nama berkas"></div></div>
+    <div class="hint">Setiap berkas mendapat kode verifikasi sendiri dan tersimpan di <b>Arsip Berkas TTD</b>. Setelah ditandatangani, berkas langsung bisa diunduh atau dicetak.</div>
+  </form>`, foot:`<button class="btn btn-ghost" onclick="closeModal()">Batal</button><button class="btn btn-success" id="bSendiri" onclick="lanjutSendiri()">${ic('pen')}Lanjut Tanda Tangani</button>`});
+}
+async function tambahBerkasSendiri(){
+  const files = await pickFiles('application/pdf,image/jpeg,image/png', true);
+  for (const file of files){
+    if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) { toast(`${file.name}: gunakan PDF, JPG, atau PNG.`, 'warn'); continue; }
+    if (file.size > 10*1048576) { toast(`${file.name} lebih dari 10 MB.`, 'warn'); continue; }
+    const el = document.getElementById('sendiriFiles'); if (el) el.insertAdjacentHTML('beforeend', `<div class="small muted" id="uplS">Mengunggah ${esc(file.name)}…</div>`);
+    try { const r = await Api.upload(file); st.tmpFiles.push({name:file.name, size:file.size, mime:file.type || r.mime || '', url:r.url || '', id:r.id || ''}); }
+    catch(e){ toast('Gagal mengunggah: ' + errMsg(e), 'error'); }
+    const u = $('#uplS'); if (u) u.remove();
+  }
+  const el = document.getElementById('sendiriFiles');
+  if (el) el.innerHTML = `<div class="files">${st.tmpFiles.map((f, i) => `<div class="file">${ic('file')}<span class="nm">${esc(f.name)}</span><span class="xs muted">${fileSize(f.size)}</span>${!f.id && !f.url ? '<span class="xs" style="color:var(--red)">terlalu besar untuk mode demo</span>' : ''}<button type="button" class="btn btn-sm btn-ghost" aria-label="Hapus ${esc(f.name)}" onclick="st.tmpFiles.splice(${i},1);tambahBerkasSendiri.tampil()">${ic('x')}</button></div>`).join('')}</div>`;
+}
+tambahBerkasSendiri.tampil = () => { const el = document.getElementById('sendiriFiles'); if (el) el.innerHTML = `<div class="files">${st.tmpFiles.map((f, i) => `<div class="file">${ic('file')}<span class="nm">${esc(f.name)}</span><span class="xs muted">${fileSize(f.size)}</span><button type="button" class="btn btn-sm btn-ghost" aria-label="Hapus ${esc(f.name)}" onclick="st.tmpFiles.splice(${i},1);tambahBerkasSendiri.tampil()">${ic('x')}</button></div>`).join('')}</div>`; };
+async function lanjutSendiri(){
+  const f = formData('fSendiri'), files = (st.tmpFiles || []).filter(x => x.id || x.url);
+  if (!files.length) { toast('Unggah minimal satu berkas PDF, JPG, atau PNG.', 'warn'); return; }
+  const type = SIGN_TYPES[f.signType] ? f.signType : 'ttd';
+  await busy('#bSendiri', async () => {
+    const ids = [];
+    for (const file of files){
+      const nama = file.name.replace(/\.[^.]+$/, '').replace(/_/g, ' ');
+      const d = {id:uid('doc'), title: f.title ? (files.length > 1 ? `${f.title} — ${nama}` : f.title) : nama, type:f.type || DOC_TYPES[0], from:`${me().name} (unggahan sendiri)`, deadline:todayS(), priority:'normal', note:'Diunggah dan ditandatangani sendiri', status:'menunggu', signType:type, files:[file], own:true, createdAt:nowISO()};
+      await Api.save('documents', d); ids.push(d.id);
+    }
+    st.tmpFiles = [];
+    tteForm(ids);
+  });
 }
 /* ===== Tanda tangan ulang (koreksi tanda tangan / revisi berkas) ===== */
 const bisaUlang = d => d && ['ditandatangani','diambil'].includes(d.status) && canTte() && !d.resign;
@@ -3613,7 +3662,7 @@ function tombolBerkas(files, opt={}){
 VIEWS.arsip = () => {
   const q = (st.arsipQ||'').toLowerCase();
   const list = S().documents.filter(d => ['ditandatangani','diambil'].includes(d.status)).filter(d => !q || (d.title + d.from + (d.tteCode||'') + (d.docNo||'')).toLowerCase().includes(q)).sort((a,b) => String(b.signedAt||'').localeCompare(String(a.signedAt||'')));
-  return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari judul, asal, nomor, kode TTE…" value="${esc(st.arsipQ||'')}" oninput="st.arsipQ=this.value;rerenderKeepFocus(this)" aria-label="Cari arsip"></div><div class="grow"></div><span class="small muted">${list.length} berkas</span></div>
+  return `<div class="toolbar"><div class="search"><span>${ic('search')}</span><input class="input" placeholder="Cari judul, asal, nomor, kode TTE…" value="${esc(st.arsipQ||'')}" oninput="st.arsipQ=this.value;rerenderKeepFocus(this)" aria-label="Cari arsip"></div><div class="grow"></div>${canTte()?`<button class="btn btn-success" onclick="ttdSendiri()">${ic('upload')}Tanda Tangani Berkas Saya</button>`:''}<span class="small muted">${list.length} berkas</span></div>
   <div class="card">${list.length ? list.map(d => { const r = d.requestId ? S().requests.find(x => x.id === d.requestId) : null; return `<div class="li" style="display:block;padding:14px 18px">
     <div class="row wrap" style="gap:6px"><b>${esc(d.title)}</b><span class="badge tone-gray">${SIGN_TYPES[signTypeOf(d)].label}</span>${d.tteCode?`<span class="xs muted">${esc(d.tteCode)}</span>`:''}<span class="right small muted">${d.signedAt?fmtDT(d.signedAt):''}</span></div>
     <div class="meta"><span>${esc(d.from||'-')}</span>${d.docNo?`<span>No. ${esc(d.docNo)}</span>`:''}${d.sentAt?`<span>${ic('mail')}Dikirim ke ${esc(d.sentTo||'pemohon')} · ${fmtDT(d.sentAt)}</span>`:''}</div>
