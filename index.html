@@ -1333,7 +1333,9 @@ async function doLogin(){
 }
 async function quickLogin(email, pw){ await busy(null, async () => { await Api.login(email, pw); st.route='home'; render(); welcome(); }); }
 const greetName = u => (u && (u.greet || u.name)) || '';
-function welcome(){ const h = new Date().getHours(); const g = h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'; toast(`${g}, ${greetName(me())}. Selamat datang!`); }
+const salamWaktu = () => { const h = new Date().getHours(); return h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'; };
+// Sapaan yang sama untuk semua pengguna (pakai nama sapaan / nama di akun masing-masing)
+function welcome(){ if (!me()) return; try { sessionStorage.setItem('ueu_disapa', me().id); } catch(e){} toast(`${salamWaktu()}, ${greetName(me())}. Selamat datang!`); }
 /* Tautan / QR pendaftaran: warekesaunggul.com/ajukan */
 function bukaAjukan(){
   st.ajukan = true;
@@ -1367,10 +1369,10 @@ async function doRegister(){
   await busy('#bReg', async () => {
     await Api.register({role:f.role, name:f.name, email:f.email.toLowerCase(), phone:f.phone, identityNo:f.identityNo, unit:f.unit, jabatan:f.jabatan, photo:st.regFoto, photoAt:nowISO()}, f.pass);
     st.regFoto = '';
-    st.route = 'home'; render(); toast('Akun dibuat. Silakan ajukan pertemuan.'); lanjutAjukan();
+    st.route = 'home'; render(); welcome(); lanjutAjukan();
   });
 }
-function doLogout(){ Api.logout(); st.route = 'home'; st.loginTab = 'masuk'; st.wiz = null; closeModal(); render(); }
+function doLogout(){ try { sessionStorage.removeItem('ueu_disapa'); } catch(e){} Api.logout(); st.route = 'home'; st.loginTab = 'masuk'; st.wiz = null; closeModal(); render(); }
 
 /* ---------- Helpers data ---------- */
 const agSorted = list => [...list].sort((a,b) => (a.date+a.start).localeCompare(b.date+b.start));
@@ -1558,7 +1560,7 @@ function homeApplicant(){
   const active = mine.filter(r => ['menunggu','pertimbangan','revisi','disetujui'].includes(r.status) && (!r.date || r.date >= todayS() || r.status!=='disetujui'));
   const slots = availSlots().slice(0,6);
   return `
-  <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(todayS())}</div><h2>Halo, ${esc(greetName(u))}</h2><p>Ajukan pertemuan dengan Wakil Rektor Bidang Kemahasiswaan, pantau status, dan terima konfirmasi langsung di email & Google Calendar Anda.</p></div>
+  <div class="hero"><div style="position:relative;z-index:1"><div class="date">${fmtD(todayS())}</div><h2>${salamWaktu()}, ${esc(greetName(u))}</h2><div class="role-line">${esc([u.jabatan || (ROLES[u.role]||{}).label, u.unit].filter(Boolean).join(' · '))}</div><p>Ajukan pertemuan dengan Wakil Rektor Bidang Kemahasiswaan, pantau status, dan terima konfirmasi langsung di email & Google Calendar Anda.</p></div>
     <div class="acts"><button class="btn btn-accent" onclick="startWizard()">${ic('plus')}Ajukan Pertemuan</button></div></div>
   ${miss.length ? `<div class="alert warn">${ic('alert')}<div><b>Lengkapi biodata Anda terlebih dahulu.</b> Data yang belum diisi: ${miss.join(', ')}. Pengajuan hanya dapat dikirim jika biodata lengkap. <a onclick="go('profile')" style="cursor:pointer;font-weight:700">Lengkapi sekarang →</a></div></div>` : ''}
   ${mason([
@@ -4587,6 +4589,8 @@ function cancelMyReq(id){
   else if (/[?&]ajukan\b/.test(location.search) || location.hash === '#ajukan') setTimeout(bukaAjukan, 0);
   if (!SERVER && !DB.me) st.route = 'home';
   render();
+  // Masuk kembali dengan sesi tersimpan: sapa sekali per kunjungan
+  try { if (me() && sessionStorage.getItem('ueu_disapa') !== me().id) setTimeout(welcome, 400); } catch(e){}
   setInterval(async () => {   // pengajuan baru masuk -> muat ulang data & beri tanda
     if (!SERVER || !DB.token || !me() || !(isAdmin() || isWarek()) || document.hidden || document.querySelector('#ovl') || document.querySelector('#content form') || document.activeElement.matches('input,textarea,select')) return;
     const before = new Set(S().requests.map(r => r.id));
