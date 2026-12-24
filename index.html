@@ -695,12 +695,12 @@ async function sha(s){
 }
 const passHash = (email, pass) => sha('ueu-warek:' + String(email).trim().toLowerCase() + ':' + pass);
 
-function toast(msg, type='ok'){
+function toast(msg, type='ok', ms=3600){
   const el = document.createElement('div');
   el.className = 'toast ' + type;
-  el.innerHTML = ic(type==='ok'?'checkc':type==='warn'?'alert':'info') + `<span>${esc(msg)}</span>`;
+  el.innerHTML = ic(type==='ok'?'checkc':type==='warn'?'alert':'info') + `<span>${esc(msg).replace(/\n/g, '<br>')}</span>`;
   $('#toasts').appendChild(el);
-  setTimeout(()=>{ el.style.opacity='0'; el.style.transition='opacity .3s'; setTimeout(()=>el.remove(),300); }, 3600);
+  setTimeout(()=>{ el.style.opacity='0'; el.style.transition='opacity .3s'; setTimeout(()=>el.remove(),300); }, ms);
 }
 
 /* ---------- Data & API ---------- */
@@ -1335,7 +1335,7 @@ async function quickLogin(email, pw){ await busy(null, async () => { await Api.l
 const greetName = u => (u && (u.greet || u.name)) || '';
 const salamWaktu = () => { const h = new Date().getHours(); return h<11?'Selamat pagi':h<15?'Selamat siang':h<18?'Selamat sore':'Selamat malam'; };
 // Sapaan yang sama untuk semua pengguna (pakai nama sapaan / nama di akun masing-masing)
-function welcome(){ if (!me()) return; try { sessionStorage.setItem('ueu_disapa', me().id); } catch(e){} toast(`${salamWaktu()}, ${greetName(me())}. Selamat datang!`); }
+function welcome(){ if (!me()) return; try { sessionStorage.setItem('ueu_disapa', me().id); } catch(e){} toast(`${salamWaktu()}, ${greetName(me())}. Selamat datang!\nBagaimana kabar Anda hari ini? Semoga selalu sehat dan bugar, ya.`, 'ok', 7000); }
 /* Tautan / QR pendaftaran: warekesaunggul.com/ajukan */
 function bukaAjukan(){
   st.ajukan = true;
